@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · OpenScroll</title>
+  <meta name="theme-color" content="#1d1a16">
+  <link rel="icon" type="image/svg+xml" href="/app/favicon.svg">
+  <style>
+    :root { --paper: #f7f3ea; --ink: #1d1a16; --muted: #6b6358; --rule: #ddd4c4; --oxblood: #7a2e2a; }
+    @media (prefers-color-scheme: dark) { :root { --paper: #15120f; --ink: #ede6d8; --muted: #a89c88; --rule: #3a3026; --oxblood: #d9b36a; } }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.65 Literata, Georgia, serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 64px; }
+    a { color: var(--oxblood); }
+    .home { font: 600 15px system-ui, sans-serif; text-decoration: none; color: var(--muted); }
+    h1 { font-size: 40px; line-height: 1.1; margin: 24px 0 8px; }
+    h2 { font-size: 22px; margin: 36px 0 8px; }
+    .date { color: var(--muted); font: 14px system-ui, sans-serif; margin: 0 0 24px; }
+    li { margin: 6px 0; }
+    footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--muted); font: 14px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="home" href="/">← OpenScroll</a>
+  <h1>Privacy</h1>
+  <p class="date">Updated 21 December 2026</p>
+  <p>OpenScroll is a reader for the books you own in the ArtScroll digital library. It has no advertising, no analytics and no tracking, and it never sells or shares data. This page says exactly what leaves your device and why.</p>
+
+  <h2>On your device</h2>
+  <p>Downloaded books, your place in each book, bookmarks, notes, learning schedules, settings and Learn-mode progress are kept on your device. Deleting the app deletes them.</p>
+
+  <h2>ArtScroll</h2>
+  <p>To fetch books, OpenScroll talks to ArtScroll’s servers on your behalf, the way ArtScroll’s own app does. Your device registers with ArtScroll under a random device id. If you link your ArtScroll account, your email and password are sent to ArtScroll to sign in; OpenScroll does not keep your password. Bookmarks are synced with your ArtScroll account. What ArtScroll does with this is covered by ArtScroll’s own privacy policy.</p>
+
+  <h2>OpenScroll’s servers</h2>
+  <p>A few features use a small service run by OpenScroll on Cloudflare:</p>
+  <ul>
+    <li><strong>Learn mode</strong> sends the words of the passage you are reading, and nothing about you, to be glossed. The glosses are cached and shared by every reader; the text you sent is not kept.</li>
+    <li><strong>Learn progress sync</strong>, if you link an ArtScroll account, stores which words you have learned, as counts, under an anonymous id derived from your account with a secret key. Your name, email, ArtScroll user id, device id and session token are not stored.</li>
+    <li><strong>Learn together</strong> introduces two devices to each other with a short code. Only the technical connection details pass through, and the room is deleted after ten minutes; what you read together goes directly between the two devices.</li>
+    <li>On the web, requests to ArtScroll pass through this service, which forwards them and keeps nothing.</li>
+  </ul>
+  <p>Like any web service, these see your IP address, which is used only for rate limiting and is not stored.</p>
+
+  <h2>Microphone</h2>
+  <p>Read-along listens while you read aloud, to follow your place in the text. Recognition runs on your device; audio is never recorded, stored or sent anywhere.</p>
+
+  <h2>Notifications</h2>
+  <p>Daily-learning reminders are scheduled on your device. No push service is involved.</p>
+
+  <h2>Children</h2>
+  <p>OpenScroll does not knowingly collect personal information from anyone, including children.</p>
+
+  <h2>Questions and changes</h2>
+  <p>If this policy changes, the new version will be posted here with a new date. For questions, see <a href="/support">Support</a>.</p>
+  <footer>OpenScroll is an independent project, not affiliated with or endorsed by ArtScroll / Mesorah Publications. · <a href="/privacy">Privacy</a> · <a href="/support">Support</a></footer>
+</main>
+</body>
+</html>
