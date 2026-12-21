@@ -163,10 +163,11 @@ jobs:
         run: printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
       # A tag v1.2.3 is version 1.2.3; any other run keeps pubspec's version.
       # The build number is the run number: App Store Connect refuses one it
-      # has already seen, and run numbers only go up.
+      # has already seen, and run numbers only go up. The 100 keeps clear of
+      # the builds uploaded from the earlier repository.
       - name: Version
         run: |
-          args="--build-number=${{ github.run_number }}"
+          args="--build-number=$(( ${{ github.run_number }} + 100 ))"
           if [ "${{ github.ref_type }}" = tag ]; then args="$args --build-name=${GITHUB_REF_NAME#v}"; fi
           echo "FLUTTER_VERSION_ARGS=$args" >> "$GITHUB_ENV"
       - run: flutter pub get
