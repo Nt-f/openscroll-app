@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resources only ever named in strings (the notification icon, which the
+     reminders plugin resolves by name at run time), kept from R8's resource
+     shrinking in a release build. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_openscroll" />

@@ -1,0 +1,38 @@
+// Cloudflare Pages project for the OpenScroll web build.
+//
+// The static app is app/build/web, copied into ./public by `npm run assets`.
+// Everything under ./functions runs as the project's Worker: it stands in for
+// the Go proxy in ../../proxy, so the web build can reach ArtScroll, which
+// sends no CORS headers. Native apps talk to ArtScroll directly; they come
+// here only for /together and /learn (see README.md).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "openscroll",
+  "pages_build_output_dir": "./public",
+  "compatibility_date": "2026-11-19",
+  "vars": {
+    // Comma-separated origins (besides this site's own) allowed to call the
+    // proxy with credentials, e.g. a dev server. Empty: same-origin only.
+    "ALLOWED_ORIGINS": ""
+  },
+  // Learn together: /together/* goes to the openscroll-together Worker
+  // (./together), which holds the signalling rooms as Durable Objects —
+  // Pages cannot. Deploy that Worker first; see README.md.
+  "services": [{ "binding": "TOGETHER", "service": "openscroll-together" }],
+
+  // Learn mode (/learn/segments, /learn/progress; src/learn, and
+  // ../../docs/learn-flutter.md). Without these bindings the two endpoints
+  // answer 503 and nothing else changes. The secret LEARN_ID_SECRET is set
+  // with `wrangler pages secret put`; the model defaults to the one in
+  // src/learn/segments.ts unless "LEARN_MODEL" is set in "vars".
+  "ai": { "binding": "AI" },
+  "kv_namespaces": [
+    { "binding": "LEARN_CACHE", "id": "5371ef3c78c841fd81d0748713ef3f0b" },
+    // Kindle releases: /kindle/latest.json and its packages (src/kindle/
+    // releases.ts), written by app/kindle/publish.sh, not by a web deploy.
+    { "binding": "KINDLE_RELEASES", "id": "9cd960a558af4ffebc27e4df9698d712" }
+  ],
+  "d1_databases": [{ "binding": "LEARN_DB", "database_name": "openscroll-learn", "database_id": "bb2801be-7bdd-4933-bda6-8a2183e4a3a7" }]
+  // No "ratelimits": Pages refuses that binding, so src/learn/ratelimit.ts
+  // uses its in-memory limiter (per isolate, which is coarser but enough).
+}

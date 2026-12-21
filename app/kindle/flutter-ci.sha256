@@ -1,0 +1,5 @@
+# sha256 of github.com/ardera/flutter-ci release assets, per engine revision.
+# build.sh refuses unlisted assets; after an SDK upgrade, review the new
+# release and add its lines (KINDLE_TRUST_NEW=1 prints them).
+4cc17735008dfb9344056d43aba80828642cfb37f46f59fd3d151a58d0614e0e  371f77202a73e8dff57a8b3bff75bca55c090aee/engine-armv7-generic-release.tar.xz
+f731f27e527bd535b5f9148253c065e18aca9b97a82853982e97e896dae09fe6  371f77202a73e8dff57a8b3bff75bca55c090aee/gen-snapshot-Linux-X64-armv7-generic-release.tar.xz

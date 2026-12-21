@@ -1,0 +1,216 @@
+name: Flutter app
+
+# Every push and pull request is analysed and tested; the six platform builds
+# are slow (two run on macOS), so they run only for a version tag (v1.2.3) or
+# when started by hand. GitHub ignores path filters for tag pushes, so a tag
+# always builds.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths: ['app/**', '.github/workflows/flutter.yml']
+  pull_request:
+    paths: ['app/**', '.github/workflows/flutter.yml']
+  workflow_dispatch:
+    inputs:
+      appstore:
+        description: 'Also upload the iOS and macOS builds to App Store Connect'
+        type: boolean
+        default: false
+      ios_only:
+        description: 'Only the iOS App Store build (TestFlight): no platform builds, no macOS'
+        type: boolean
+        default: false
+
+# A newer push to the same branch makes an older run pointless; a tag's build
+# is never cancelled (each tag is its own group).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    working-directory: app
+
+env:
+  FLUTTER_VERSION: '3.50.0'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Caches the SDK and the pub cache; the pub key follows pubspec.lock, so a
+      # dependency change starts a fresh cache instead of growing a stale one.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache-key: "flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('app/pubspec.lock') }}"
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && !inputs.ios_only)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: web, os: ubuntu-latest, cmd: 'flutter build web --release --no-web-resources-cdn', out: build/web }
+          - { target: android, os: ubuntu-latest, cmd: 'flutter build apk --release --split-per-abi', out: build/app/outputs/flutter-apk }
+          - { target: linux, os: ubuntu-latest, cmd: 'flutter build linux --release', out: build/linux/x64/release/bundle }
+          - { target: windows, os: windows-latest, cmd: 'flutter build windows --release', out: build/windows/x64/runner/Release }
+          - { target: macos, os: xcode-27, cmd: 'flutter build macos --release', out: build/macos/Build/Products/Release }
+          - { target: ios, os: xcode-27, cmd: 'flutter build ios --release --no-codesign', out: build/ios/iphoneos }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # The Apple builds on the iOS 27.2 SDK, as the App Store ones below.
+      - if: matrix.os == 'xcode-27'
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
+      # Caches the SDK and the pub cache; the pub key follows pubspec.lock, so a
+      # dependency change starts a fresh cache instead of growing a stale one.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache-key: "flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('app/pubspec.lock') }}"
+      - if: matrix.target == 'linux'
+        uses: awalsh128/cache-apt-pkgs-action@v1
+        with: { packages: ninja-build libgtk-3-dev, version: '1.0' }
+      # setup-java caches ~/.gradle (wrapper and dependencies), keyed on the
+      # Gradle files.
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17', cache: gradle, cache-dependency-path: 'app/android/**/*.gradle*' }
+      # Both Apple targets use Swift Package Manager, not CocoaPods: cache the
+      # downloaded packages (Xcode's clones and SwiftPM's own cache). The
+      # plugins, and so the packages, are pinned by pubspec.lock.
+      - if: matrix.target == 'ios' || matrix.target == 'macos'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/Developer/Xcode/DerivedData/*/SourcePackages
+          key: spm-${{ matrix.target }}-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: spm-${{ matrix.target }}-
+      - run: flutter pub get
+      - run: ${{ matrix.cmd }}
+      - uses: actions/upload-artifact@v4
+        with:
+          # The tag in the name, so builds of different versions are told apart;
+          # a hand-started build uses the commit (a branch name may hold a '/',
+          # which artifact names refuse).
+          name: openscroll-${{ matrix.target }}-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+          path: app/${{ matrix.out }}
+          # A release's builds a quarter, a branch's a week: the account's
+          # artifact storage filled up with superseded branch builds (v0.1.2).
+          retention-days: ${{ github.ref_type == 'tag' && 90 || 7 }}
+
+  # iOS and macOS, signed and uploaded to App Store Connect (TestFlight), for a
+  # version tag or a hand-started run with "appstore" ticked. Each platform is
+  # its own job, so one failing never holds back the other.
+  #
+  # Signing is Xcode's cloud signing through an App Store Connect API key: no
+  # certificate or profile is kept in the repository or in secrets, and Xcode
+  # registers the bundle id and makes the profiles itself. Secrets:
+  #   ASC_KEY_ID, ASC_ISSUER_ID  the API key's ids (Users and Access > Integrations)
+  #   ASC_KEY_P8                 the key's .p8 file, its whole text
+  #   APPLE_TEAM_ID              the ten-character team id
+  # The key needs the Admin role (or App Manager with access to cloud-managed
+  # certificates), and the app record for ink.openscroll must exist in App
+  # Store Connect before the first upload.
+  appstore:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.appstore || inputs.ios_only))
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.ios_only && '["ios"]' || '["ios", "macos"]') }}
+    # App Store uploads must be built with a current Xcode and SDK: the
+    # xcode-27 image (a GitHub preview), with Xcode 27.2 chosen below.
+    runs-on: xcode-27
+    env:
+      ARCHIVE: ${{ github.workspace }}/app/build/${{ matrix.target }}/Runner.xcarchive
+      EXPORT: ${{ github.workspace }}/app/build/${{ matrix.target }}/export
+    steps:
+      - uses: actions/checkout@v4
+      # The iOS 27.2 and macOS 27.2 SDKs, not whichever Xcode is the image's
+      # default; it also compiles AppIcon.icon, the Liquid Glass icon.
+      - run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache-key: "flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('app/pubspec.lock') }}"
+      # The packages Xcode resolves into this job's own path, so the cache
+      # holds exactly them.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            app/build/spm
+          key: spm-appstore-${{ matrix.target }}-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: spm-appstore-${{ matrix.target }}-
+      - name: API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+      # A tag v1.2.3 is version 1.2.3; any other run keeps pubspec's version.
+      # The build number is the run number: App Store Connect refuses one it
+      # has already seen, and run numbers only go up.
+      - name: Version
+        run: |
+          args="--build-number=${{ github.run_number }}"
+          if [ "${{ github.ref_type }}" = tag ]; then args="$args --build-name=${GITHUB_REF_NAME#v}"; fi
+          echo "FLUTTER_VERSION_ARGS=$args" >> "$GITHUB_ENV"
+      - run: flutter pub get
+      # Writes the Flutter build settings (version included) for Xcode, which
+      # then archives the app itself. iOS needs --no-codesign, or Flutter looks
+      # for a local signing certificate (there is none: the export signs).
+      - run: flutter build ${{ matrix.target }} --release --config-only $FLUTTER_VERSION_ARGS ${{ matrix.target == 'ios' && '--no-codesign' || '' }}
+      # Archived without a certificate: iOS unsigned, macOS signed ad hoc only
+      # so its sandbox entitlements are kept in the archive. The export below
+      # signs it for distribution in the cloud.
+      - name: Archive
+        run: |
+          if [ "${{ matrix.target }}" = ios ]; then
+            signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+          else
+            signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=)
+          fi
+          xcodebuild archive \
+            -workspace ${{ matrix.target }}/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=${{ matrix.target == 'ios' && 'iOS' || 'macOS' }}' -archivePath "$ARCHIVE" \
+            -clonedSourcePackagesDirPath build/spm \
+            DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} "${signing[@]}"
+      - name: Sign and upload
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID }}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE" -exportPath "$EXPORT" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
+            -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

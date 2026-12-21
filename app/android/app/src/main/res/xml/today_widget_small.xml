@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two cells by two: the date and the next reading. No updatePeriodMillis:
+     the app redraws it whenever Today changes, and home_widget's alarm at
+     each midnight turns the day (state/today_widget.dart). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/today_widget_small"
+    android:previewLayout="@layout/today_widget_small"
+    android:description="@string/widget_description" />

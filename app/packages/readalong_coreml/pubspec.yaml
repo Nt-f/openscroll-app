@@ -1,0 +1,22 @@
+name: readalong_coreml
+description: "OpenScroll read-along on Apple devices: the acoustic model on Core ML (Neural Engine) and the microphone at 16 kHz."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.38.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: ReadAlongCoreMLPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: ReadAlongCoreMLPlugin
+        sharedDarwinSource: true

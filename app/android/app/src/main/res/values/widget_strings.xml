@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Names in the launcher's widget picker; everything the widget itself
+         shows comes from the app, in the app's own language. -->
+    <string name="widget_small_label">Today’s learning</string>
+    <string name="widget_medium_label">Today’s seder</string>
+    <string name="widget_description">The Hebrew date and today’s learning, ticked as you learn.</string>
+    <string name="widget_loading">OpenScroll</string>
+</resources>

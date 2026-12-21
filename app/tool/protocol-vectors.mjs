@@ -1,0 +1,10 @@
+import crypto from 'crypto';
+const deviceId = '0123456789abcdef0123456789abcdef';
+const params = { _apiversion:'4', _timestamp:'1700000000', _nonce:'11111111-2222-4333-8444-555555555555', _os:'Android', since_date:'0000-00-00', _os_version:'36', _app_version_code:'173', _app_version_name:'7.4.0', _method:'file', _token:'tok en+/=', filename:'ksae-001.xml', q:'שבת & “quotes”' };
+const sorted = Object.entries(params).sort(([a],[b]) => a.localeCompare(b));
+sorted.push(['_secret', deviceId]);
+const str = new URLSearchParams(sorted).toString();
+const sig = crypto.createHmac('sha256', deviceId).update(str).digest('hex');
+const cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(deviceId), Buffer.alloc(16));
+const enc = Buffer.concat([cipher.update(JSON.stringify({token:'abc', note:'שלום'})), cipher.final()]).toString('base64');
+console.log(JSON.stringify({str, sig, enc}));

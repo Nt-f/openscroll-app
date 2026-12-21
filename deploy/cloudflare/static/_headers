@@ -1,0 +1,31 @@
+# The landing page and the app shell are re-checked on every load; the app's
+# own service worker (sw.js) handles offline use and updates, and must never
+# be cached by the browser or a new build would go unseen.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/app/
+  Cache-Control: no-cache
+/app/index.html
+  Cache-Control: no-cache
+/app/sw.js
+  Cache-Control: no-cache
+/flutter_service_worker.js
+  Cache-Control: no-cache
+/service-worker.js
+  Cache-Control: no-cache
+/app/flutter_bootstrap.js
+  Cache-Control: no-cache
+/app/main.dart.*
+  Cache-Control: no-cache
+/app/manifest.json
+  Cache-Control: no-cache
+# Not content-hashed: every build writes the same names with new bytes. The
+# icon font above all is tree-shaken to the glyphs that build uses, so a
+# week-old copy from the browser's cache lacked every icon added since and
+# drew those buttons blank. Revalidated (a 304 when unchanged) instead.
+/app/assets/*
+  Cache-Control: no-cache
+/app/canvaskit/*
+  Cache-Control: no-cache

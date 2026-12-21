@@ -1,0 +1,34 @@
+// The learn-together Worker: signalling rooms (a Durable Object per code)
+// and TURN credentials. Deployed on its own, then bound to the Pages project
+// (../wrangler.jsonc, "services"), because Pages cannot host a Durable
+// Object class. See ../README.md, "Learn together".
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "openscroll-together",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-19",
+  // Native apps call this address directly; the web build goes through Pages.
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    // Browser origins (besides the Worker's own) allowed to call it, as for
+    // the proxy. Calls through the Pages service binding keep the Pages
+    // origin, so the web build needs nothing here. "*" allows any.
+    "ALLOWED_ORIGINS": ""
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // SQLite-backed: the class available on the Free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // Per IP, per Cloudflare location (approximate by design; enough to stop
+  // a script, never noticed by a reader). namespace_id is any integer
+  // unique within the account.
+  "ratelimits": [
+    { "name": "CREATE_LIMIT", "namespace_id": "4101", "simple": { "limit": 6, "period": 60 } },
+    { "name": "JOIN_LIMIT", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } }
+  ]
+  // Secrets, never in this file (wrangler secret put …):
+  //   TURN_KEY_ID, TURN_KEY_API_TOKEN — a Cloudflare Realtime TURN key.
+  //   Without them the rooms hand out STUN only.
+}

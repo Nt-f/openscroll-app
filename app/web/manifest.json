@@ -1,0 +1,73 @@
+{
+    "name": "OpenScroll",
+    "short_name": "OpenScroll",
+    "start_url": "./",
+    "display": "standalone",
+    "background_color": "#f7f3ea",
+    "theme_color": "#1d1a16",
+    "description": "An offline-first reader for the ArtScroll digital library: Talmud on the traditional page, Mishnah, Siddur, Chumash, and your daily learning.",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ],
+    "id": "/app/",
+    "scope": "./",
+    "display_override": [
+        "window-controls-overlay",
+        "standalone"
+    ],
+    "categories": [
+        "books",
+        "education"
+    ],
+    "lang": "en",
+    "dir": "ltr",
+    "shortcuts": [
+        {
+            "name": "Today",
+            "short_name": "Today",
+            "url": "./#/",
+            "icons": [
+                {
+                    "src": "icons/Icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        },
+        {
+            "name": "Library",
+            "short_name": "Library",
+            "url": "./#/library",
+            "icons": [
+                {
+                    "src": "icons/Icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        }
+    ],
+    "orientation": "any"
+}

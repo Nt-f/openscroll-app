@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "id": "openscroll",
+  "name": "OpenScroll",
+  "author": "openscroll",
+  "description": "ArtScroll digital-library reader for jailbroken Kindles (Flutter, e-ink mode)",
+  "version": [0, 2, 0],
+  "dependencies": [],
+  "supported_platforms": ["kindlehf"]
+}

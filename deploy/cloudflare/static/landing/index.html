@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenScroll</title>
+  <meta name="description" content="OpenScroll is an independent, offline-first reader for the ArtScroll digital library: Talmud, Mishnah, Siddur, Chumash and more, on every device.">
+  <meta name="theme-color" content="#1d1a16">
+  <link rel="icon" type="image/svg+xml" href="/app/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/app/favicon.png">
+  <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/app/manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #f7f3ea; --panel: #fcfaf4; --ink: #1d1a16; --muted: #6b6358; --rule: #ddd4c4;
+      --oxblood: #7a2e2a; --gold: #e6c983; --cream: #f4ecdc;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #15120f; --panel: #221d18; --ink: #ede6d8; --muted: #a89c88; --rule: #3a3026; --oxblood: #d9b36a; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 Literata, Georgia, serif; }
+    a { color: inherit; }
+    .mast { background: #1d1a16; color: var(--cream); }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+    nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+    .mark { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; text-decoration: none; }
+    .mark img { display: block; }
+    .hero { padding: 56px 0 72px; display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+    .hero > * { min-width: 0; }
+    body { overflow-x: hidden; }
+    @media (max-width: 520px) { nav .btn { display: none; } .hero { padding: 32px 0 48px; } }
+    .hero .he { font: 700 clamp(30px, 5vw, 44px)/1.1 'Frank Ruhl Libre', serif; color: var(--gold); direction: rtl; text-align: right; }
+    h1 { margin: 0; font-size: clamp(36px, 6vw, 60px); line-height: 1.05; font-weight: 800; letter-spacing: -0.5px; max-width: 16ch; }
+    .lede { margin: 0; max-width: 54ch; font-size: 19px; color: #e8dfcc; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn { white-space: nowrap; display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 999px; font: 600 16px system-ui, sans-serif;
+      text-decoration: none; }
+    .btn.primary { background: var(--gold); color: #1d1a16; }
+    .btn.ghost { border: 1px solid rgba(244,236,220,.4); color: var(--cream); }
+    .shelf { display: flex; align-items: flex-end; gap: 4px; height: 120px; margin-top: 8px; overflow: hidden; }
+    .shelf i { display: block; width: 30px; border-radius: 3px 3px 0 0; border-top: 3px solid rgba(230,201,131,.6);
+      box-shadow: inset 2px 0 0 rgba(255,255,255,.1), inset -3px 0 0 rgba(0,0,0,.25); }
+    .ledge { height: 8px; background: #cdb894; border-radius: 2px; }
+    section { padding: 64px 0 24px; }
+    h2 { font-size: 28px; margin: 0 0 24px; font-weight: 800; }
+    .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 14px; padding: 20px 22px; }
+    .card h3 { margin: 0 0 6px; font-size: 19px; }
+    .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+    .note { margin-top: 40px; padding: 20px 22px; border-left: 4px solid var(--oxblood); background: var(--panel); border-radius: 0 12px 12px 0; color: var(--muted); }
+    footer { padding: 48px 0; color: var(--muted); font: 14px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap">
+      <nav aria-label="Site">
+        <a class="mark" href="/"><img src="logo-light.svg" alt="" width="40" height="40">OpenScroll</a>
+        <a class="btn ghost" href="/app/">Open the reader</a>
+      </nav>
+      <div class="hero">
+        <div class="he" lang="he">ספרייה פתוחה</div>
+        <h1>Your seforim, on every screen.</h1>
+        <p class="lede">An offline-first reader for the ArtScroll digital library. Talmud on the traditional page, Mishnah, Siddur, Chumash and Halachah, with your daily learning kept in one place.</p>
+        <div class="cta">
+          <a class="btn primary" href="/app/">Open the reader</a>
+          <a class="btn ghost" href="/app/#/library/talmud-bavli">Read the Vilna Talmud, free</a>
+          <a class="btn ghost" href="/app/?install">Install the app</a>
+        </div>
+        <div aria-hidden="true">
+          <div class="shelf">
+            <i style="height:112px;background:#6e2a2a"></i><i style="height:104px;width:46px;background:#6e2a2a"></i><i style="height:110px;background:#6e2a2a"></i>
+            <i style="height:100px;width:40px;background:#6e2a2a"></i><i style="height:116px;background:#6e2a2a"></i><i style="height:108px;background:#22344f"></i>
+            <i style="height:112px;background:#22344f"></i><i style="height:98px;width:44px;background:#5a3b22"></i><i style="height:106px;background:#5a3b22"></i>
+            <i style="height:114px;background:#2e4e58"></i><i style="height:102px;background:#2e4e58"></i><i style="height:110px;width:38px;background:#2f4a3a"></i>
+            <i style="height:104px;background:#4b2f4a"></i><i style="height:112px;background:#6a5220"></i>
+          </div>
+          <div class="ledge"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section aria-labelledby="what">
+      <h2 id="what">What it does</h2>
+      <div class="grid">
+        <div class="card"><h3>Tzuras HaDaf</h3><p>The Vilna page, Bavli and Yerushalmi. Tap the Gemara for its translation, with its Rashi and Tosafos lit, and zoom right in.</p></div>
+        <div class="card"><h3>Reader mode</h3><p>Hold, then tap anywhere to step through the text phrase by phrase, its translation held just above it.</p></div>
+        <div class="card"><h3>Daily learning</h3><p>Daf Yomi, Mishnah Yomi, Kitzur, Rambam and your own schedules, on a luach that shows the week.</p></div>
+        <div class="card"><h3>Offline</h3><p>Download a volume and it reads, searches and cross-references with no connection at all.</p></div>
+      </div>
+      <p class="note">OpenScroll is an independent project, not affiliated with ArtScroll / Mesorah Publications. It opens the volumes your ArtScroll account owns. Link your account inside the reader. The Vilna Talmud pages are free to read.</p>
+    </section>
+  </main>
+
+  <footer class="wrap">OpenScroll · runs in the browser, and installs as an app on phones, tablets and computers: open the reader and choose Install (on iPhone and iPad: Share › Add to Home Screen).</footer>
+  <script>
+    // Opened as an installed app (a home-screen icon from before the app
+    // moved under /app/): that was the reader, so open the reader.
+    if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) location.replace('/app/');
+  </script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Renders the app icons from the logo: iOS, macOS, Android (legacy,
+# adaptive and themed), Windows, and the web's install icons and favicon.
+#
+#   tool/build-icons.sh        (from app/; needs ImageMagick with librsvg)
+#
+# The mark is web/logo.svg, the Scroll S of brand-kit/, drawn in its colours
+# for the black tile. The logo's 100-unit box is 84% of the tile, which puts
+# the mark at about three quarters of its width; the tile's corners are
+# 96/512 of its side.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BG='#000000'
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The logo's own drawing, without its <svg> element, to place inside others.
+inner() { sed -e '1d' -e '$d' "$1"; }
+inner web/logo.svg > "$tmp/full.inner"
+# Small sizes draw the same mark: its strokes hold down to 16 px.
+cp "$tmp/full.inner" "$tmp/small.inner"
+
+# mark <px> <tile|square|none> <logo box fraction> <out.png> [shadow]
+#   tile: rounded background, transparent corners; square: full bleed;
+#   none: transparent (an adaptive icon's foreground).
+mark() {
+  local px=$1 kind=$2 frac=$3 out=$4 inset=${5:-0}
+  local art=full.inner
+  [ "$px" -le 40 ] && art=small.inner
+  # The canvas is 1000 units; [inset] shrinks the tile within it (macOS).
+  awk -v kind="$kind" -v frac="$frac" -v inset="$inset" -v bg="$BG" -v art="$tmp/$art" 'BEGIN {
+    t = 1000 - 2 * inset; s = t * frac; o = (1000 - s) / 2
+    print "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\" width=\"1000\" height=\"1000\">"
+    if (inset > 0) print "<defs><filter id=\"sh\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feDropShadow dx=\"0\" dy=\"10\" stdDeviation=\"12\" flood-color=\"#000\" flood-opacity=\"0.28\"/></filter></defs>"
+    if (kind == "tile") printf "<rect x=\"%g\" y=\"%g\" width=\"%g\" height=\"%g\" rx=\"%g\" fill=\"%s\"%s/>\n", inset, inset, t, t, t * 96 / 512, bg, (inset > 0 ? " filter=\"url(#sh)\"" : "")
+    if (kind == "square") printf "<rect width=\"1000\" height=\"1000\" fill=\"%s\"/>\n", bg
+    printf "<g transform=\"translate(%g %g) scale(%g)\">\n", o, o, s / 100
+    while ((getline line < art) > 0) print line
+    print "</g></svg>"
+  }' > "$tmp/icon.svg"
+  local flat=()
+  [ "$kind" = square ] && flat=(-background "$BG" -alpha remove -alpha off)
+  magick -background none -density 384 "$tmp/icon.svg" -resize "${px}x${px}" "${flat[@]}" -strip "$out"
+}
+
+# ── iOS: one 1024 icon in three appearances; Xcode makes the sizes ──────────
+# Full bleed and no alpha (iOS masks the corners itself). The dark and tinted
+# ones (iOS 18 and later), and the Liquid Glass AppIcon.icon that iOS 26 and
+# later take instead, come from build-glass-icon.py.
+ios=ios/Runner/Assets.xcassets/AppIcon.appiconset
+rm -f "$ios"/*.png
+mark 1024 square 0.842 "$ios/Icon-App-1024x1024@1x.png"
+cat > "$ios/Contents.json" <<'JSON'
+{
+  "images" : [
+    {
+      "filename" : "Icon-App-1024x1024@1x.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    },
+    {
+      "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
+      "filename" : "Icon-App-Dark-1024x1024@1x.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    },
+    {
+      "appearances" : [ { "appearance" : "luminosity", "value" : "tinted" } ],
+      "filename" : "Icon-App-Tinted-1024x1024@1x.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+JSON
+python3 -I tool/build-glass-icon.py
+
+# ── macOS: Apple's tile, 824 of 1024, with a shadow ─────────────────────────
+mac=macos/Runner/Assets.xcassets/AppIcon.appiconset
+for px in 16 32 64 128 256 512 1024; do mark "$px" tile 0.842 "$mac/app_icon_$px.png" 97.65625; done
+
+# ── Android ────────────────────────────────────────────────────────────────
+res=android/app/src/main/res
+for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+  IFS=: read -r dpi legacy fg <<< "$d"
+  # Before Android 8: the rounded tile itself.
+  mark "$legacy" tile 0.842 "$res/mipmap-$dpi/ic_launcher.png"
+  # Adaptive: the mark on a 108 dp layer, its corners inside the 66 dp safe
+  # circle and the same size within the visible 72 dp as on the tile.
+  mark "$fg" none 0.5625 "$res/mipmap-$dpi/ic_launcher_foreground.png"
+done
+
+# Themed icons (Android 13): the mark in one colour, which the system tints.
+sed -e 's/stroke="#[0-9A-Fa-f]*"/stroke="#000000"/g' web/logo.svg > "$tmp/mono.svg"
+sed -e '1d' -e '$d' "$tmp/mono.svg" > "$tmp/mono.inner"
+for d in mdpi:108 hdpi:162 xhdpi:216 xxhdpi:324 xxxhdpi:432; do
+  IFS=: read -r dpi fg <<< "$d"
+  cp "$tmp/full.inner" "$tmp/full.keep"
+  cp "$tmp/mono.inner" "$tmp/full.inner"
+  mark "$fg" none 0.5625 "$res/mipmap-$dpi/ic_launcher_monochrome.png"
+  cp "$tmp/full.keep" "$tmp/full.inner"
+done
+
+mkdir -p "$res/mipmap-anydpi-v26"
+cat > "$res/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by tool/build-icons.sh. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>
+</adaptive-icon>
+XML
+cat > "$res/values/ic_launcher_background.xml" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by tool/build-icons.sh. -->
+<resources>
+    <color name="ic_launcher_background">$BG</color>
+</resources>
+XML
+
+# ── Windows: every size in one .ico ────────────────────────────────────────
+sizes=()
+for px in 16 24 32 48 64 128 256; do mark "$px" tile 0.842 "$tmp/win-$px.png"; sizes+=("$tmp/win-$px.png"); done
+magick "${sizes[@]}" windows/runner/resources/app_icon.ico
+
+# ── Web: the install icons and the favicon's PNG fallback ──────────────────
+mark 192 tile 0.842 web/icons/Icon-192.png
+mark 512 tile 0.842 web/icons/Icon-512.png
+# Maskable: full bleed, the mark inside the 80% circle every mask keeps.
+mark 192 square 0.68 web/icons/Icon-maskable-192.png
+mark 512 square 0.68 web/icons/Icon-maskable-512.png
+# iOS's home screen: full bleed (it rounds it), no alpha.
+mark 180 square 0.842 web/icons/apple-touch-icon.png
+mark 32 tile 0.9 web/favicon.png
+
+echo "icons written"

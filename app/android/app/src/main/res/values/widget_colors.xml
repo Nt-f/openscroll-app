@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Today widget (TodayWidget.kt). Its masthead is ink in both
+         themes, as the Today page's luach masthead is; the list beneath is
+         the app's paper (Paper.light), or Paper.night in values-night. -->
+    <color name="widget_ink">#1D1A16</color>
+    <color name="widget_cream">#F4ECDC</color>
+    <color name="widget_gold">#E6C983</color>
+    <color name="widget_paper">#FCFAF4</color>
+    <color name="widget_text">#1D1A16</color>
+    <color name="widget_muted">#6B6358</color>
+    <color name="widget_accent">#7A2E2A</color>
+</resources>

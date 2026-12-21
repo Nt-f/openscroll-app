@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The reminders' status-bar icon: an open book, white on clear as Android
+     wants a small icon (state/reminder_service.dart names it). Kept from
+     resource shrinking by raw/keep.xml, as the plugin looks it up by name. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,6.5C10.3,5.2 7.9,4.5 5,4.5C4,4.5 3,4.6 2,4.8V19.3C3,19.1 4,19 5,19C7.9,19 10.3,19.7 12,21C13.7,19.7 16.1,19 19,19C20,19 21,19.1 22,19.3V4.8C21,4.6 20,4.5 19,4.5C16.1,4.5 13.7,5.2 12,6.5ZM11,18.4C9.4,17.6 7.3,17.1 5,17.1C4.6,17.1 4.3,17.1 4,17.1V6.6C4.3,6.6 4.6,6.5 5,6.5C7.4,6.5 9.5,7.1 11,8.1V18.4ZM20,17.1C19.7,17.1 19.4,17.1 19,17.1C16.7,17.1 14.6,17.6 13,18.4V8.1C14.5,7.1 16.6,6.5 19,6.5C19.4,6.5 19.7,6.6 20,6.6V17.1Z"/>
+</vector>
