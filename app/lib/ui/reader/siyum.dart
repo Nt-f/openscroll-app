@@ -36,7 +36,7 @@ class _Siyum extends StatelessWidget {
     Widget stat(String label, String value) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label.toUpperCase(), style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: paper.muted)),
+            Text(label, style: labelStyle(paper, size: 12.5)),
             const SizedBox(height: 2),
             Text(value, style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 20, fontWeight: FontWeight.w700, color: paper.fg)),
           ],
@@ -83,7 +83,7 @@ class _Siyum extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(context.t.siyumCaps, style: TextStyle(fontSize: 12, letterSpacing: 2, fontWeight: FontWeight.w800, color: paper.accent)),
+                        Text(context.t.siyumCaps, style: labelStyle(paper, color: paper.accent)),
                         const SizedBox(height: 6),
                         Text('הֲדַרַן עֲלָךְ', textDirection: TextDirection.rtl, style: TextStyle(fontFamily: hebrewSerif, fontSize: 30, fontWeight: FontWeight.w700, color: paper.fg)),
                         const SizedBox(height: 4),

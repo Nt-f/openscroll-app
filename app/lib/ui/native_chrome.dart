@@ -137,7 +137,9 @@ class NativeTabBar extends StatelessWidget {
       child: CNTabBar(
         items: [for (final t in tabs) CNTabBarItem(label: t.label, icon: CNSymbol(t.symbol), activeIcon: CNSymbol(t.selectedSymbol), badge: t.badge)],
         currentIndex: index,
-        tint: Paper.of(context).accent,
+        // Ink, not the accent: over colourful content a tab bar stays
+        // monochrome (HIG, Tab bars), and the shelves are all cloth.
+        tint: Paper.of(context).fg,
         // Hebrew and Yiddish lay the tabs out from the right, as the
         // Material bar does.
         textDirection: Directionality.of(context),

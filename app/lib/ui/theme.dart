@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../eink/eink.dart';
 import '../state/settings.dart';
 
-/// The reading palette. Light paper runs from cool white (warmth 0) through
+/// The reading palette. Light paper runs from plain white (warmth 0) through
 /// the scribe's parchment (0.7) to ember (1); dark is one fixed night palette;
 /// custom is whatever four colours the reader picked (see [Paper.custom]).
 @immutable
@@ -26,19 +26,21 @@ class Paper extends ThemeExtension<Paper> {
 
   final Color bg, bgSoft, panel, panelStrong, fg, muted, border, accent, accent2, accentContrast, highlight;
 
-  // Ink on paper: an oxblood accent and a gold second, instead of the stock
-  // Material blue that made every screen look like every other app.
+  // The brand kit's black, white and gold. The page is plain paper and the
+  // chrome plain ink, so the colour on a screen is the books' own cloth; gold
+  // is what is done, chosen or pressed. The gold is the antique one, deep
+  // enough to carry text on white (WCAG AA).
   static const _cool = Paper(
-    bg: Color(0xFFF7F3EA),
-    bgSoft: Color(0xFFEFE8DA),
-    panel: Color(0xFFFCFAF4),
-    panelStrong: Color(0xFFEBE2D0),
-    fg: Color(0xFF1D1A16),
-    muted: Color(0xFF6B6358),
-    border: Color(0x261D1A16),
-    accent: Color(0xFF7A2E2A),
-    accent2: Color(0xFFA27A2E),
-    accentContrast: Color(0xFFFCFAF4),
+    bg: Color(0xFFFFFFFF),
+    bgSoft: Color(0xFFF4F4F2),
+    panel: Color(0xFFF4F4F2),
+    panelStrong: Color(0xFFE8E8E5),
+    fg: Color(0xFF000000),
+    muted: Color(0xFF5F5E5A),
+    border: Color(0x1F000000),
+    accent: Color(0xFF7A5A08),
+    accent2: Color(0xFF7A2E2A),
+    accentContrast: Color(0xFFFFFFFF),
     highlight: Color(0xFF00E5FF),
   );
 
@@ -73,16 +75,16 @@ class Paper extends ThemeExtension<Paper> {
   );
 
   static const night = Paper(
-    bg: Color(0xFF15120F),
-    bgSoft: Color(0xFF1C1814),
-    panel: Color(0xFF221D18),
-    panelStrong: Color(0xFF2B251F),
-    fg: Color(0xFFEDE6D8),
-    muted: Color(0xFFA89C88),
-    border: Color(0x26EDE6D8),
-    accent: Color(0xFFD9B36A),
-    accent2: Color(0xFFC97B6A),
-    accentContrast: Color(0xFF15120F),
+    bg: Color(0xFF000000),
+    bgSoft: Color(0xFF141413),
+    panel: Color(0xFF1A1A18),
+    panelStrong: Color(0xFF282825),
+    fg: Color(0xFFEDEBE6),
+    muted: Color(0xFFA3A19B),
+    border: Color(0x2EFFFFFF),
+    accent: Color(0xFFE3BC4A),
+    accent2: Color(0xFFD98C7C),
+    accentContrast: Color(0xFF000000),
     highlight: Color(0xFF00E5FF),
   );
 
@@ -172,6 +174,18 @@ class Paper extends ThemeExtension<Paper> {
   static Paper of(BuildContext context) => Theme.of(context).extension<Paper>()!;
 }
 
+/// The corners, by what they are on: a book's board, a control, and a panel
+/// of rows. Buttons and chips are capsules.
+abstract final class Corners {
+  static const book = 3.0, control = 12.0, panel = 20.0;
+}
+
+/// The label over a group of rows, or a small one beside a title: a word in
+/// sentence case, in the muted ink. iOS stopped setting these in capitals
+/// with Liquid Glass, and Hebrew never had any.
+TextStyle labelStyle(Paper paper, {double size = 13.5, Color? color}) =>
+    TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: color ?? paper.muted);
+
 const serif = 'Literata';
 const hebrewSerif = 'FrankRuhlLibre';
 
@@ -217,9 +231,9 @@ ThemeData buildTheme(Paper paper, Brightness brightness) {
     onSurfaceVariant: paper.muted,
     outline: paper.border,
     outlineVariant: paper.border,
-    primaryContainer: Color.alphaBlend(paper.accent.withValues(alpha: 0.14), paper.panel),
+    primaryContainer: paper.panelStrong,
     onPrimaryContainer: paper.fg,
-    secondaryContainer: Color.alphaBlend(paper.accent.withValues(alpha: 0.12), paper.panel),
+    secondaryContainer: paper.panelStrong,
     onSecondaryContainer: paper.fg,
   );
   final base = ThemeData(
@@ -254,7 +268,7 @@ ThemeData buildTheme(Paper paper, Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: paper.border)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Corners.panel)),
     ),
     dividerTheme: DividerThemeData(color: paper.border, space: 1, thickness: 1),
     bottomSheetTheme: BottomSheetThemeData(
@@ -265,12 +279,13 @@ ThemeData buildTheme(Paper paper, Brightness brightness) {
     ),
     dialogTheme: DialogThemeData(backgroundColor: paper.panel, surfaceTintColor: Colors.transparent),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: paper.panel,
+      backgroundColor: paper.bg,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: scheme.primaryContainer,
+      // Ink and grey: the books behind are colourful enough.
+      indicatorColor: paper.panelStrong,
       elevation: 0,
     ),
-    navigationRailTheme: NavigationRailThemeData(backgroundColor: paper.bgSoft, indicatorColor: scheme.primaryContainer),
+    navigationRailTheme: NavigationRailThemeData(backgroundColor: paper.bg, indicatorColor: paper.panelStrong),
     chipTheme: ChipThemeData(
       backgroundColor: paper.panel,
       side: BorderSide(color: paper.border),

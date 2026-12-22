@@ -54,7 +54,7 @@ class SettingsPage extends StatelessWidget {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: EdgeInsets.only(top: MediaQuery.sizeOf(context).width < 600 ? 18 : 28),
               child: Text(context.t.settings, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
             ),
           ),
@@ -627,17 +627,17 @@ Color? parseHex(String input) {
   return Color(0xFF000000 | int.parse(h, radix: 16));
 }
 
-/// A small caps label over a group.
+/// The label over a group.
 class _Label extends StatelessWidget {
   const _Label(this.text);
   final String text;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 26, 4, 8),
+    padding: const EdgeInsets.fromLTRB(16, 28, 16, 8),
     child: Text(
-      text.toUpperCase(),
-      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1.1, color: Paper.of(context).muted),
+      text,
+      style: labelStyle(Paper.of(context)),
     ),
   );
 }
@@ -652,8 +652,7 @@ class _Group extends StatelessWidget {
     final paper = Paper.of(context);
     return Material(
       color: paper.panel,
-      // iOS 26's inset groups are rounder, concentric with the screen.
-      borderRadius: BorderRadius.circular(NativeChrome.controls(context) ? 22 : 14),
+      borderRadius: BorderRadius.circular(Corners.panel),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [

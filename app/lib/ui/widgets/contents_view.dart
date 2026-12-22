@@ -856,7 +856,7 @@ class _ContentsViewState extends State<ContentsView> {
                   children: [
                     Text(
                       context.t.contentsCaps,
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.6, color: paper.accent),
+                      style: labelStyle(paper, color: paper.accent),
                     ),
                     const SizedBox(height: 4),
                     Text(

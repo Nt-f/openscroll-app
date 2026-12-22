@@ -220,7 +220,7 @@ void main() {
     expect(find.text('Continued'), findsOneWidget);
     expect(find.text('Question'), findsOneWidget);
     expect(find.text('Answer'), findsNWidgets(2));
-    expect(find.text('New sugya'.toUpperCase()), findsOneWidget);
+    expect(find.text('New sugya'), findsOneWidget);
     // The paired answer is set in, under its question.
     expect(find.byIcon(Icons.subdirectory_arrow_right), findsOneWidget);
     await tester.tap(find.text('FOR IT IS WRITTEN in the verse AND MORE besides'));

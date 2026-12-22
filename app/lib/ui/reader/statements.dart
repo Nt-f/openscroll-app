@@ -243,7 +243,7 @@ class OutlineList extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
               child: Row(
                 children: [
-                  Text(t.newSugya.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 1.1, color: paper.muted)),
+                  Text(t.newSugya, style: labelStyle(paper, size: 12)),
                   const SizedBox(width: 8),
                   Expanded(child: Divider(color: paper.border, height: 1)),
                 ],

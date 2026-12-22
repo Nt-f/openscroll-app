@@ -100,8 +100,8 @@ class _SavedPageState extends State<SavedPage> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(top: 28),
-              child: Text(s.savedTitle, style: Theme.of(context).textTheme.headlineMedium),
+              padding: EdgeInsets.only(top: MediaQuery.sizeOf(context).width < 600 ? 18 : 28),
+              child: Text(s.savedTitle, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
             ),
           ),
           const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: 8), child: SyncStatus(dense: true))),

@@ -134,7 +134,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final spineHeight = side ? 168.0 : 156.0;
     final main = <Widget>[
       Padding(
-        padding: EdgeInsets.only(top: phone ? 30 : 36),
+        padding: EdgeInsets.only(top: phone ? 4 : 12),
         child: side
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -243,7 +243,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               child: selected == null
                   ? const SizedBox.shrink()
                   : SingleChildScrollView(
-                      padding: const EdgeInsets.only(top: 36, bottom: 32),
+                      padding: const EdgeInsets.only(top: 12, bottom: 32),
                       child: _BookDetail(stored: selected, wide: true),
                     ),
             ),

@@ -2,5 +2,5 @@
 <resources>
     <!-- The app's paper (Paper.light at warmth 0), so the launch window and
          the boot splash Flutter draws over it are the same colour. -->
-    <color name="launch_background">#F7F3EA</color>
+    <color name="launch_background">#FFFFFF</color>
 </resources>

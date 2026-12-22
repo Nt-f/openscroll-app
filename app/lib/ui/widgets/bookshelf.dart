@@ -478,23 +478,34 @@ class ShelfRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
               children: [
+                // The name on its own line, so a phone shows it whole; the
+                // Hebrew one and the count beneath.
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(
-                        text: context.t.shelfTitle(category),
-                        style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 21, fontWeight: FontWeight.w700, color: paper.fg),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.t.shelfTitle(category),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 21, fontWeight: FontWeight.w700, color: paper.fg, height: 1.25),
                       ),
-                      // The Hebrew name beside the English one; a Hebrew or
-                      // Yiddish interface already gives it.
-                      if (heb.isNotEmpty && !context.t.rtl)
-                        TextSpan(text: '   $heb', style: TextStyle(fontFamily: hebrewSerif, fontSize: 17, color: paper.muted)),
-                    ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          // A Hebrew or Yiddish interface already gives it.
+                          if (heb.isNotEmpty && !context.t.rtl) ...[
+                            Text(heb, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: hebrewSerif, fontSize: 16, color: paper.muted)),
+                            const SizedBox(width: 10),
+                          ],
+                          Flexible(
+                            child: Text(summary ?? context.t.books(total), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: paper.muted)),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -513,9 +524,9 @@ class ShelfRow extends StatelessWidget {
                         if (picked != null) onLang!(picked);
                       },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      margin: const EdgeInsetsDirectional.only(end: 10),
-                      decoration: BoxDecoration(border: Border.all(color: paper.border), borderRadius: BorderRadius.circular(14)),
+                      padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 6, 6),
+                      margin: const EdgeInsetsDirectional.only(end: 4),
+                      decoration: ShapeDecoration(color: paper.panel, shape: StadiumBorder(side: Eink.enabled ? const BorderSide(width: 1.5) : BorderSide.none)),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Text(context.t.language(lang ?? langs.first), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: paper.fg)),
                         Icon(Icons.arrow_drop_down, size: 18, color: paper.muted),
@@ -524,8 +535,7 @@ class ShelfRow extends StatelessWidget {
                   ),
                   ),
                 ?action,
-                Text(summary ?? context.t.books(total), style: TextStyle(fontSize: 13, color: paper.accent, fontWeight: FontWeight.w600)),
-                if (summary == null) Icon(Icons.chevron_right, size: 18, color: paper.accent),
+                if (summary == null) Icon(Icons.chevron_right, size: 22, color: paper.muted),
               ],
             ),
           ),

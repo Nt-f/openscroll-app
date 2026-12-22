@@ -198,7 +198,7 @@ class ChazarahSection extends StatelessWidget {
               Icon(Icons.replay, size: 16, color: paper.accent2),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(context.t.chazarahCaps, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: paper.accent2)),
+                child: Text(context.t.chazarahCaps, style: labelStyle(paper, color: paper.accent2)),
               ),
               Text('$done/${items.length}', style: TextStyle(color: paper.muted, fontSize: 12.5, fontWeight: FontWeight.w700)),
             ],
@@ -253,10 +253,10 @@ class _ReviewRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${programName(context, item.unit.calendar)} · $when'.toUpperCase(),
+                        '${programName(context, item.unit.calendar)} · $when',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: paper.muted, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1),
+                        style: labelStyle(paper, size: 12.5),
                       ),
                       const SizedBox(height: 2),
                       Text(

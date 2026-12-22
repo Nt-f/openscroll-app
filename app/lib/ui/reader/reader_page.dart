@@ -1856,9 +1856,9 @@ class SectionHeader extends StatelessWidget {
           children: [
             const SizedBox(width: 36),
             Text(
-              label.toUpperCase(),
+              label,
               textAlign: TextAlign.center,
-              style: TextStyle(color: paper.muted, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.4),
+              style: labelStyle(paper, size: 12),
             ),
             SizedBox(width: 36, child: ribbonButton(16)),
           ],
@@ -1875,8 +1875,8 @@ class SectionHeader extends StatelessWidget {
             child: Column(
               children: [
                 Text(
-                  label.toUpperCase(),
-                  style: TextStyle(color: paper.accent, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 1.6),
+                  label,
+                  style: labelStyle(paper, color: paper.accent),
                 ),
                 if (sub.isNotEmpty && !sub.toLowerCase().startsWith('pg') && sub != label) Text(sub, style: TextStyle(color: paper.muted, fontSize: 11.5)),
               ],

@@ -642,8 +642,8 @@ class _Label extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Text(
-      text.toUpperCase(),
-      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1.1, color: Paper.of(context).muted),
+      text,
+      style: labelStyle(Paper.of(context)),
     ),
   );
 }
@@ -681,8 +681,8 @@ class _Group extends StatelessWidget {
                   Icon(icon, size: 18, color: paper.accent),
                   const SizedBox(width: 10),
                   Text(
-                    title.toUpperCase(),
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1.1, color: paper.muted),
+                    title,
+                    style: labelStyle(paper),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

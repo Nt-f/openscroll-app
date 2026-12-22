@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../eink/eink.dart';
 import '../eink/eink_theme.dart';
-import '../eink/progress.dart';
 import '../core/catalog.dart';
 import '../core/daily_learning.dart';
 import '../state/library.dart';
@@ -19,7 +18,7 @@ import 'schedule_pages.dart' show openAssignment;
 import '../state/schedules.dart';
 import '../core/seder.dart';
 import 'theme.dart';
-import 'widgets/bookshelf.dart' show clothFor, displayReference;
+import 'widgets/bookshelf.dart' show ShelfLedge, clothFor, displayReference;
 import 'widgets/common.dart';
 import 'widgets/popover.dart';
 import '../l10n/strings.dart';
@@ -28,15 +27,16 @@ import '../l10n/strings.dart';
 /// The day's letter on a luach, Sunday first.
 const _hebrewWeekdays = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש״ק'];
 
-// The masthead is ink in both themes: the one bold block on the page.
-Color get _ink => einkOr(const Color(0xFFFFFFFF), const Color(0xFF1D1A16));
-Color get _cream => einkOr(const Color(0xFF000000), const Color(0xFFF4ECDC));
-Color get _gold => einkOr(const Color(0xFF000000), const Color(0xFFE6C983));
+/// The gilt on a cloth cover.
+Color get _gilt => einkOr(const Color(0xFF000000), const Color(0xFFE6C983));
+
+/// The title stamped beside it, paler, so it reads at a glance.
+Color get _stamp => einkOr(const Color(0xFF000000), const Color(0xFFF8F0DC));
 
 DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-/// Today: a luach masthead with the week, then the day's learning — only the
-/// programs this reader follows, as a checklist for the chosen day.
+/// Today: the date and the week, then the day's learning — only the programs
+/// this reader follows — as a pile of books that goes down as it is learned.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -126,7 +126,7 @@ class _HomePageState extends State<HomePage> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(phone ? 16 : 28, 22, phone ? 16 : 28, 32),
+                  padding: EdgeInsets.fromLTRB(phone ? 16 : 28, 20, phone ? 16 : 28, 32),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -134,7 +134,7 @@ class _HomePageState extends State<HomePage> {
                       // thing most visits come to do.
                       if (isToday && library.recents.isNotEmpty) ...[
                         _ContinueCard(entry: library.recents.first),
-                        const SizedBox(height: 22),
+                        const SizedBox(height: 30),
                       ],
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -142,29 +142,19 @@ class _HomePageState extends State<HomePage> {
                         children: [
                           Text(
                             isToday ? context.t.dailyLearning : context.t.shortDate(_day),
-                            style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 26, fontWeight: FontWeight.w800, color: paper.fg),
+                            style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 24, fontWeight: FontWeight.w700, color: paper.fg),
                           ),
                           const Spacer(),
                           if (readings.isNotEmpty)
                             Text.rich(
                               TextSpan(children: [
-                                TextSpan(text: '$done', style: TextStyle(fontWeight: FontWeight.w800, color: paper.accent, fontSize: 18)),
+                                TextSpan(text: '$done', style: TextStyle(fontWeight: FontWeight.w700, color: paper.accent, fontSize: 15)),
                                 TextSpan(text: context.t.learnedOf(readings.length), style: TextStyle(color: paper.muted, fontSize: 14)),
                               ]),
                             ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: BusyBar(
-                          value: readings.isEmpty ? 0 : done / readings.length,
-                          minHeight: 8,
-                          backgroundColor: paper.panelStrong,
-                          color: paper.accent,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                       if (readings.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 24),
@@ -174,47 +164,36 @@ class _HomePageState extends State<HomePage> {
                           ),
                         )
                       else
-                        for (final item in readings) _SederRow(item: item, day: _day),
+                        _Pile(items: readings, day: _day),
                       if (reviews.isNotEmpty) ChazarahSection(items: reviews, today: today),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Builder(
-                            builder: (b) => TextButton.icon(
-                              onPressed: () => showPopover<void>(context: context, anchor: rectOf(b), width: 380, builder: (_) => const _ProgramPicker()),
-                              icon: const Icon(Icons.tune, size: 18),
-                              label: Text(
-                                schedules.isEmpty
+                      const SizedBox(height: 28),
+                      Material(
+                        color: paper.panel,
+                        borderRadius: BorderRadius.circular(Corners.panel),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            Builder(
+                              builder: (b) => _LinkRow(
+                                icon: Icons.tune,
+                                label: schedules.isEmpty
                                     ? context.t.following(settings.followed.length, allPrograms.length)
                                     : context.t.followingWithSchedules(settings.followed.length, allPrograms.length, schedules.length),
+                                onTap: () => showPopover<void>(context: context, anchor: rectOf(b), width: 380, builder: (_) => const _ProgramPicker()),
                               ),
                             ),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => context.push('/chazarah'),
-                            icon: const Icon(Icons.replay, size: 18),
-                            label: Text(context.t.chazarah),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => context.push('/stats'),
-                            icon: const Icon(Icons.insights_outlined, size: 18),
-                            label: Text(context.t.statsShort),
-                          ),
-                          // Paper for the days without a device; nothing a
-                          // Kindle can print.
-                          if (!Eink.enabled)
-                            TextButton.icon(
-                              onPressed: () => context.push('/print'),
-                              icon: const Icon(Icons.print_outlined, size: 18),
-                              label: Text(context.t.printTitle),
-                            ),
-                        ],
+                            _LinkRow(icon: Icons.replay, label: context.t.chazarah, onTap: () => context.push('/chazarah')),
+                            _LinkRow(icon: Icons.insights_outlined, label: context.t.statsShort, onTap: () => context.push('/stats'), last: Eink.enabled),
+                            // Paper for the days without a device; nothing a
+                            // Kindle can print.
+                            if (!Eink.enabled) _LinkRow(icon: Icons.print_outlined, label: context.t.printTitle, onTap: () => context.push('/print'), last: true),
+                          ],
+                        ),
                       ),
                       // Said only once it is true, and only quietly.
                       if (prefetched)
                         Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 12, top: 2),
+                          padding: const EdgeInsetsDirectional.only(start: 16, top: 12),
                           child: Row(
                             children: [
                               Icon(Icons.offline_pin_outlined, size: 15, color: paper.muted),
@@ -256,21 +235,25 @@ class _Masthead extends StatelessWidget {
     final phone = MediaQuery.sizeOf(context).width < 600;
     final parts = hebrewParts(hebrew(day));
     final heb = parts == null ? '' : '${parts.day} ${parts.month} ${parts.year}';
+    final paper = Paper.of(context);
     return Container(
-      decoration: BoxDecoration(color: _ink, border: Eink.enabled ? const Border(bottom: BorderSide(width: 2)) : null),
-      padding: EdgeInsetsDirectional.fromSTEB(phone ? 16 : 28, phone ? 14 : 22, phone ? 12 : 28, 16),
+      decoration: BoxDecoration(border: Eink.enabled ? const Border(bottom: BorderSide(width: 2)) : null),
+      padding: EdgeInsets.fromLTRB(phone ? 16 : 28, phone ? 12 : 28, phone ? 16 : 28, 4),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: const BoxConstraints(maxWidth: 704),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      context.t.mastheadDate(day),
-                      style: TextStyle(color: _gold, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.6),
+                      heb.isEmpty ? context.t.today : heb,
+                      textDirection: heb.isEmpty ? null : TextDirection.rtl,
+                      // At the page's own edge, whichever that is.
+                      textAlign: context.t.rtl ? TextAlign.right : TextAlign.left,
+                      style: TextStyle(fontFamily: hebrewSerif, fontSize: phone ? 36 : 44, fontWeight: FontWeight.w700, color: paper.fg, height: 1.15),
                     ),
                   ),
                   // On a Kindle the device's own interface may be stopped: a
@@ -286,14 +269,9 @@ class _Masthead extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                heb.isEmpty ? context.t.today : heb,
-                textDirection: heb.isEmpty ? TextDirection.ltr : TextDirection.rtl,
-                textAlign: TextAlign.right,
-                style: TextStyle(fontFamily: hebrewSerif, fontSize: phone ? 38 : 46, fontWeight: FontWeight.w700, color: _cream, height: 1.15),
-              ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 2),
+              Text(context.t.mastheadDate(day), style: TextStyle(color: paper.muted, fontSize: 16)),
+              const SizedBox(height: 16),
               Row(
                 children: [
                   for (var i = 0; i < 7; i++)
@@ -338,22 +316,24 @@ class _DayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = selected ? _ink : (future ? faded(_cream, 0.45) : _cream);
+    final paper = Paper.of(context);
+    final fg = selected ? paper.bg : (future ? paper.muted : paper.fg);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Semantics(
         button: true,
         selected: selected,
         child: Material(
-          color: selected ? _cream : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          color: selected ? paper.fg : Colors.transparent,
+          borderRadius: BorderRadius.circular(Corners.control),
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Corners.control),
             onTap: onTap,
             child: Container(
-              height: 84,
+              constraints: const BoxConstraints(minHeight: 84),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               decoration: isToday && !selected
-                  ? BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: faded(_gold, 0.7), width: 1.5))
+                  ? BoxDecoration(borderRadius: BorderRadius.circular(Corners.control), border: Border.all(color: paper.fg, width: 1.5))
                   : null,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -366,18 +346,17 @@ class _DayCell extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(
                         fontFamily: hebrewLetter ? hebrewSerif : null,
-                        fontSize: hebrewLetter ? 13 : 11,
-                        fontWeight: hebrewLetter ? null : FontWeight.w700,
-                        letterSpacing: hebrewLetter ? null : 0.8,
-                        color: selected ? faded(_ink, 0.6) : _gold,
+                        fontSize: hebrewLetter ? 14 : 12,
+                        fontWeight: hebrewLetter ? null : FontWeight.w500,
+                        color: selected ? faded(paper.bg, 0.8) : paper.muted,
                       ),
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(date, style: TextStyle(fontFamily: hebrewSerif, fontSize: 19, fontWeight: FontWeight.w700, color: fg, height: 1.1)),
-                  Text(civil, maxLines: 1, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg.withValues(alpha: 0.65), height: 1.3)),
+                  Text(civil, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: selected ? faded(paper.bg, 0.8) : paper.muted, height: 1.3)),
                   const SizedBox(height: 4),
-                  _Dot(status: status, onLight: selected),
+                  _Dot(status: status, selected: selected),
                 ],
               ),
             ),
@@ -389,20 +368,21 @@ class _DayCell extends StatelessWidget {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot({required this.status, required this.onLight});
+  const _Dot({required this.status, required this.selected});
   final int status;
-  final bool onLight;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
-    final color = onLight ? einkOr(Colors.black, const Color(0xFF7A2E2A)) : _gold;
+    final paper = Paper.of(context);
+    final color = selected ? paper.bg : paper.accent;
     return Container(
       width: 7,
       height: 7,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: status == 2 ? color : Colors.transparent,
-        border: Border.all(color: status == 0 ? color.withValues(alpha: 0.3) : color, width: 1.5),
+        border: Border.all(color: status == 0 ? color.withValues(alpha: 0.35) : color, width: 1.5),
       ),
     );
   }
@@ -422,12 +402,33 @@ class _Item {
   final void Function(BuildContext context)? details;
 }
 
-/// One program of the seder: the shelf's colour, the program, the place,
-/// and a check big enough for a thumb.
-class _SederRow extends StatelessWidget {
-  const _SederRow({required this.item, required this.day});
+/// The day's learning as it lies on the table: a pile of books, spines out,
+/// in the cloth their shelves show them in. Each has its tick beside it, and
+/// a book that is learned is thinner, so the pile goes down through the day.
+class _Pile extends StatelessWidget {
+  const _Pile({required this.items, required this.day});
+  final List<_Item> items;
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, item) in items.indexed) _PileBook(item: item, day: day, inset: const [0.0, 10.0, 4.0, 14.0, 7.0][i % 5]),
+          const ShelfLedge(),
+        ],
+      );
+}
+
+/// One book of the pile: the program and the place stamped on its spine, and
+/// a check big enough for a thumb.
+class _PileBook extends StatelessWidget {
+  const _PileBook({required this.item, required this.day, required this.inset});
   final _Item item;
   final DateTime day;
+
+  /// How much shorter the book is than the longest: no two are bound alike.
+  final double inset;
 
   @override
   Widget build(BuildContext context) {
@@ -435,186 +436,224 @@ class _SederRow extends StatelessWidget {
     final library = context.watch<LibraryState>();
     final done = library.isDone(item.calendar, day);
     final streak = item.streak;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: paper.panel,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => item.open(context),
-          onLongPress: item.details == null ? null : () => item.details!(context),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(width: 7, color: item.color),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 6, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                item.label.toUpperCase(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: paper.muted, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.1),
-                              ),
-                            ),
-                            if (streak > 1) ...[
-                              const SizedBox(width: 8),
-                              Icon(Icons.local_fire_department, size: 14, color: paper.accent),
-                              Text(' $streak', style: TextStyle(color: paper.accent, fontSize: 12, fontWeight: FontWeight.w800)),
-                            ],
-                            if (item.meta != null) ...[
-                              const SizedBox(width: 8),
-                              Text(item.meta!, style: TextStyle(color: paper.accent, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item.reference,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: serif,
-                            fontFamilyFallback: serifFallback,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2,
-                            color: done ? paper.muted : paper.fg,
-                            decoration: done ? TextDecoration.lineThrough : null,
-                            decorationColor: paper.muted,
-                          ),
-                        ),
-                      ],
-                    ),
+    final small = TextStyle(color: _stamp, fontSize: 13, fontWeight: FontWeight.w500);
+    final program = Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: small);
+    final reference = Text(
+      item.reference,
+      maxLines: done ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: done ? 15 : 20, fontWeight: FontWeight.w700, height: 1.2, color: _stamp),
+    );
+    // The gilt rules at the head and foot of a spine.
+    Widget rule() => Container(width: 2, color: faded(_gilt, 0.75));
+    final book = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => item.open(context),
+        onLongPress: item.details == null ? null : () => item.details!(context),
+        borderRadius: BorderRadius.circular(Corners.book),
+        child: Ink(
+          decoration: Eink.enabled
+              ? BoxDecoration(color: Colors.white, border: Border.all(width: 1.5), borderRadius: BorderRadius.circular(Corners.book))
+              : BoxDecoration(
+                  borderRadius: BorderRadius.circular(Corners.book),
+                  // Lit from above, as the standing spines are from the side.
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color.lerp(item.color, Colors.white, 0.10)!, item.color, item.color, Color.lerp(item.color, Colors.black, 0.28)!],
+                    stops: const [0, 0.12, 0.82, 1],
                   ),
                 ),
-                if (item.details != null)
-                  Center(
-                    child: IconButton(
-                      tooltip: context.t.scheduleTooltip,
-                      onPressed: () => item.details!(context),
-                      icon: Icon(Icons.event_note_outlined, color: paper.muted),
-                    ),
-                  ),
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 10),
-                    child: Tooltip(
-                      message: done ? context.t.markNotLearned : context.t.markLearned,
-                      child: InkResponse(
-                        onTap: () {
-                          // A small knock in the hand as it is ticked off.
-                          if (!done && !Eink.enabled) HapticFeedback.lightImpact();
-                          library.setDone(item.calendar, !done, day);
-                        },
-                        radius: 26,
-                        child: AnimatedContainer(
-                          duration: Eink.duration(context, const Duration(milliseconds: 160)),
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: done ? paper.accent : Colors.transparent,
-                            border: Border.all(color: done ? paper.accent : faded(paper.muted, 0.5), width: 2),
-                          ),
-                          child: done ? Icon(Icons.check_rounded, color: paper.accentContrast, size: 26) : null,
-                        ),
+          child: AnimatedSize(
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Eink.duration(context, const Duration(milliseconds: 260)),
+            curve: Curves.easeOutCubic,
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: done ? 44 : 72),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(width: 10),
+                    rule(),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: done ? 6 : 10),
+                        child: done
+                            ? Row(
+                                children: [
+                                  Flexible(child: program),
+                                  const SizedBox(width: 10),
+                                  Flexible(flex: 2, child: reference),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(child: program),
+                                      if (streak > 1) ...[
+                                        const SizedBox(width: 10),
+                                        Icon(Icons.local_fire_department, size: 15, color: _gilt),
+                                        Text(' $streak', style: small.copyWith(color: _gilt, fontWeight: FontWeight.w700)),
+                                      ],
+                                      if (item.meta != null) ...[
+                                        const SizedBox(width: 10),
+                                        Text(item.meta!, style: small.copyWith(color: _gilt, fontWeight: FontWeight.w700)),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  reference,
+                                ],
+                              ),
                       ),
                     ),
-                  ),
+                    if (item.details != null)
+                      Center(
+                        child: IconButton(
+                          tooltip: context.t.scheduleTooltip,
+                          onPressed: () => item.details!(context),
+                          icon: Icon(Icons.event_note_outlined, color: _stamp),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: 14),
+                    rule(),
+                    const SizedBox(width: 10),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        children: [
+          Expanded(child: Padding(padding: EdgeInsetsDirectional.only(end: inset), child: book)),
+          const SizedBox(width: 10),
+          Tooltip(
+            message: done ? context.t.markNotLearned : context.t.markLearned,
+            child: InkResponse(
+              onTap: () {
+                // A small knock in the hand as it is ticked off.
+                if (!done && !Eink.enabled) HapticFeedback.lightImpact();
+                library.setDone(item.calendar, !done, day);
+              },
+              radius: 26,
+              child: AnimatedContainer(
+                duration: Eink.duration(context, const Duration(milliseconds: 160)),
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: done ? paper.accent : Colors.transparent,
+                  border: Border.all(color: done ? paper.accent : faded(paper.muted, 0.6), width: 2),
+                ),
+                child: done ? Icon(Icons.check_rounded, color: paper.accentContrast, size: 26) : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
-/// Where the reader left off, at the head of the page: the book's own cloth,
-/// its spine, and one plain button.
+/// A row of the panel at the foot of the page: a place it leads to.
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({required this.icon, required this.label, required this.onTap, this.last = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final paper = Paper.of(context);
+    return Column(
+      children: [
+        ListTile(
+          leading: Icon(icon, color: paper.muted, size: 22),
+          title: Text(label, style: const TextStyle(fontSize: 15.5)),
+          trailing: Icon(Icons.chevron_right, color: paper.muted),
+          onTap: onTap,
+        ),
+        if (!last) const Divider(height: 1, indent: 54),
+      ],
+    );
+  }
+}
+
+/// Where the reader left off, at the head of the page: the book, the place,
+/// and one plain button. Quiet, as the pile below it is not.
 class _ContinueCard extends StatelessWidget {
   const _ContinueCard({required this.entry});
   final RecentEntry entry;
 
   @override
   Widget build(BuildContext context) {
+    final paper = Paper.of(context);
     // The binding of the book itself, as its shelf shows it.
     final book = context.read<Session>().catalog.bookBySku(entry.place.sku);
-    final cloth = Eink.enabled ? _ink : (book == null ? clothFor(entry.place.cat) : clothFor(book.category, book.id));
-    final ink = Eink.enabled ? _cream : const Color(0xFFFFFFFF);
+    final cloth = book == null ? clothFor(entry.place.cat) : clothFor(book.category, book.id);
     final title = entry.title.isNotEmpty ? entry.title : entry.book;
-    final sub = [if (entry.title.isNotEmpty) entry.book, timeAgo(entry.at, context.t)].where((s) => s.isNotEmpty).join(' · ');
+    final sub = [if (entry.title.isNotEmpty) entry.book, timeAgo(entry.at, context.t)].where((s) => s.isNotEmpty).join(', ');
     void open() => context.push(entry.place.route);
     return Material(
-      color: cloth,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: Eink.enabled ? const BorderSide(width: 2) : BorderSide.none),
+      color: paper.panel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Corners.panel), side: Eink.enabled ? const BorderSide(width: 2) : BorderSide.none),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: open,
         child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 14, 14),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  // The book as it stands on the shelf: its spine, gold band
-                  // and all.
-                  Container(
-                    width: 46,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: Eink.enabled ? null : Color.lerp(cloth, Colors.black, 0.22),
-                      border: Eink.enabled ? Border.all(color: ink, width: 1.5) : Border(top: BorderSide(color: faded(_gold, 0.7), width: 3)),
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-                      boxShadow: Eink.enabled ? null : const [BoxShadow(color: Color(0x40000000), blurRadius: 12, offset: Offset(0, 6))],
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.t.continueCaps, style: TextStyle(color: faded(ink, 0.85), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
-                        const SizedBox(height: 3),
-                        Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: ink, fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: faded(ink, 0.8), fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // A plain button, not a play arrow: this opens a book.
-              SizedBox(
-                height: 48,
-                child: TextButton(
-                  onPressed: open,
-                  style: TextButton.styleFrom(
-                    backgroundColor: Eink.enabled ? _cream : const Color(0x2EFFFFFF),
-                    foregroundColor: Eink.enabled ? _ink : ink,
-                    shape: StadiumBorder(side: BorderSide(color: Eink.enabled ? _ink : const Color(0x59FFFFFF))),
-                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
-                  child: Text(context.t.continueReading),
+              // The book as it stands on the shelf, gilt head and all.
+              Container(
+                width: 26,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: Eink.enabled ? Colors.white : cloth,
+                  border: Eink.enabled ? Border.all(width: 1.5) : Border(top: BorderSide(color: _gilt, width: 3)),
                 ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: paper.fg, fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 18, fontWeight: FontWeight.w700, height: 1.2),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: paper.muted, fontSize: 13.5)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Ink, and a word, not a play arrow: this opens a book.
+              FilledButton(
+                onPressed: open,
+                style: FilledButton.styleFrom(
+                  backgroundColor: paper.fg,
+                  foregroundColor: paper.bg,
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                child: Text(context.t.continueReading),
               ),
             ],
           ),
@@ -659,7 +698,7 @@ class _ProgramPicker extends StatelessWidget {
                 children: [
                   Container(width: 10, height: 10, decoration: BoxDecoration(color: clothFor(c.id), borderRadius: BorderRadius.circular(2))),
                   const SizedBox(width: 8),
-                  Text(context.t.shelfTitle(c).toUpperCase(), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.1, color: paper.muted)),
+                  Text(context.t.shelfTitle(c), style: labelStyle(paper)),
                 ],
               ),
             ),
@@ -694,7 +733,7 @@ class _OwnSchedules extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-          child: Text(context.t.yourSchedulesCaps, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.1, color: paper.muted)),
+          child: Text(context.t.yourSchedulesCaps, style: labelStyle(paper)),
         ),
         for (final s in store.schedules)
           ListTile(

@@ -17,10 +17,6 @@ import 'native_chrome.dart';
 import 'theme.dart';
 import '../l10n/strings.dart';
 
-const _ink = Color(0xFF1D1A16);
-const _cream = Color(0xFFF4ECDC);
-const _gold = Color(0xFFE6C983);
-
 /// Where a programme's current book and cycle end, by calendar and day:
 /// finding them walks the calendar forward (years, for Shas), so once a day
 /// is enough.
@@ -146,8 +142,8 @@ class StatsPage extends StatelessWidget {
     Widget stat(String value, String label) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _cream, fontSize: 20, fontWeight: FontWeight.w800)),
-            Text(label.toUpperCase(), style: const TextStyle(color: _gold, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: paper.fg, fontSize: 24, fontWeight: FontWeight.w800)),
+            Text(label, style: labelStyle(paper, size: 12.5)),
           ],
         );
 
@@ -160,15 +156,14 @@ class StatsPage extends StatelessWidget {
         padding: EdgeInsets.zero,
         children: [
           Container(
-            color: _ink,
             padding: EdgeInsets.fromLTRB(phone ? 16 : 28, 18, phone ? 16 : 28, 20),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
+                constraints: const BoxConstraints(maxWidth: 704),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(t.stats, style: const TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 26, fontWeight: FontWeight.w800, color: _cream)),
+                    Text(t.stats, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 16),
                     GridView.count(
                       crossAxisCount: phone ? 2 : 4,
@@ -191,7 +186,7 @@ class StatsPage extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(phone ? 16 : 24, 8, phone ? 16 : 24, 32),
+                padding: EdgeInsets.fromLTRB(phone ? 16 : 28, 0, phone ? 16 : 28, 32),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -245,8 +240,8 @@ class _Heading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(0, 22, 0, 10),
-        child: Text(text.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: Paper.of(context).muted)),
+        padding: const EdgeInsets.fromLTRB(0, 30, 0, 12),
+        child: Text(text, style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 20, fontWeight: FontWeight.w700, color: Paper.of(context).fg)),
       );
 }
 
@@ -399,7 +394,7 @@ class _PaceRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title.toUpperCase(), style: TextStyle(color: paper.muted, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                Text(title, style: labelStyle(paper, size: 13)),
                 const SizedBox(height: 2),
                 Text(line, style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 16, fontWeight: FontWeight.w700, color: paper.fg)),
                 Text(detail, style: TextStyle(color: paper.muted, fontSize: 12.5)),

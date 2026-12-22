@@ -22,10 +22,6 @@ import 'theme.dart';
 import 'widgets/bookshelf.dart' show clothFor, displayTitle;
 import '../l10n/strings.dart';
 
-Color get _ink => einkOr(const Color(0xFFFFFFFF), const Color(0xFF1D1A16));
-Color get _cream => einkOr(const Color(0xFF000000), const Color(0xFFF4ECDC));
-Color get _gold => einkOr(const Color(0xFF000000), const Color(0xFFE6C983));
-
 
 /// A schedule's engine as of now, with completion read from the library.
 ScheduleEngine engineFor(BuildContext context, LearningSchedule s, {bool listen = true}) {
@@ -84,8 +80,8 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _cream, fontSize: 17, fontWeight: FontWeight.w800)),
-              Text(label.toUpperCase(), style: TextStyle(color: _gold, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+              Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: paper.fg, fontSize: 17, fontWeight: FontWeight.w800)),
+              Text(label, style: labelStyle(paper, size: 12.5)),
             ],
           ),
         );
@@ -104,11 +100,11 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
         padding: EdgeInsets.zero,
         children: [
           Container(
-            decoration: BoxDecoration(color: _ink, border: Eink.enabled ? const Border(bottom: BorderSide(width: 2)) : null),
+            decoration: BoxDecoration(border: Eink.enabled ? const Border(bottom: BorderSide(width: 2)) : null),
             padding: EdgeInsets.fromLTRB(phone ? 16 : 28, 18, phone ? 16 : 28, 18),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
+                constraints: const BoxConstraints(maxWidth: 704),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -120,9 +116,9 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(s.displayName, style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 26, fontWeight: FontWeight.w800, color: _cream, height: 1.1)),
+                              Text(s.displayName, style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 26, fontWeight: FontWeight.w800, color: paper.fg, height: 1.1)),
                               if (s.nameHe.isNotEmpty)
-                                Text(s.nameHe, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: hebrewSerif, fontSize: 18, color: _gold)),
+                                Text(s.nameHe, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: hebrewSerif, fontSize: 18, color: paper.muted)),
                             ],
                           ),
                         ),
@@ -131,15 +127,15 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
                     const SizedBox(height: 6),
                     Text(
                       '${s.bookTitle} · ${context.t.unitCount(s.kind, e.total)}${s.paused ? ' · ${context.t.pausedLower}' : ''}',
-                      style: TextStyle(color: faded(_cream, 0.7), fontSize: 13.5),
+                      style: TextStyle(color: paper.muted, fontSize: 13.5),
                     ),
                     const SizedBox(height: 14),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
-                      child: BusyBar(value: e.progress, minHeight: 8, color: _gold, backgroundColor: faded(_cream, 0.15)),
+                      child: BusyBar(value: e.progress, minHeight: 8, color: paper.accent, backgroundColor: paper.panelStrong),
                     ),
                     const SizedBox(height: 6),
-                    Text(context.t.progressLearned((e.progress * 100).round(), e.completedUnits, e.total), style: TextStyle(color: faded(_cream, 0.8), fontSize: 12.5)),
+                    Text(context.t.progressLearned((e.progress * 100).round(), e.completedUnits, e.total), style: TextStyle(color: paper.muted, fontSize: 12.5)),
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -156,25 +152,21 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
                       children: [
                         if (todays != null && !s.paused)
                           FilledButton.icon(
-                            style: FilledButton.styleFrom(backgroundColor: _gold, foregroundColor: _ink),
                             onPressed: () => openAssignment(context, s, todays),
                             icon: const Icon(Icons.auto_stories),
                             label: Text(context.t.learnLabel(todays.label)),
                           ),
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(foregroundColor: _cream, side: BorderSide(color: faded(_cream, 0.4))),
                           onPressed: () => context.push('/schedules/${s.id}/edit'),
                           icon: const Icon(Icons.edit_outlined, size: 18),
                           label: Text(context.t.edit),
                         ),
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(foregroundColor: _cream, side: BorderSide(color: faded(_cream, 0.4))),
                           onPressed: () => showPlanEditor(context, s.calendar),
                           icon: const Icon(Icons.replay, size: 18),
                           label: Text(context.t.chazarah),
                         ),
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(foregroundColor: _cream, side: BorderSide(color: faded(_cream, 0.4))),
                           onPressed: () => store.setPaused(s.id, !s.paused),
                           icon: Icon(s.paused ? Icons.play_arrow : Icons.pause, size: 18),
                           label: Text(s.paused ? context.t.resume : context.t.pause),
@@ -185,14 +177,12 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
                             MenuItemButton(onPressed: () => _export(context, s, IcsSpan.untilFinish), child: Text(context.t.untilFinish)),
                           ],
                           builder: (context, menu, _) => OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(foregroundColor: _cream, side: BorderSide(color: faded(_cream, 0.4))),
                             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
                             icon: const Icon(Icons.event_outlined, size: 18),
                             label: Text(context.t.addToCalendar),
                           ),
                         ),
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(foregroundColor: _cream, side: BorderSide(color: faded(_cream, 0.4))),
                           onPressed: () => _delete(context, store, s),
                           icon: const Icon(Icons.delete_outline, size: 18),
                           label: Text(context.t.delete),
@@ -208,7 +198,7 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(phone ? 12 : 24, 16, phone ? 12 : 24, 32),
+                padding: EdgeInsets.fromLTRB(phone ? 16 : 28, 16, phone ? 16 : 28, 32),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -236,7 +226,7 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
 
   Widget _label(BuildContext context, String text) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-        child: Text(text.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: Paper.of(context).muted)),
+        child: Text(text, style: labelStyle(Paper.of(context))),
       );
 
   /// Writes the coming assignments as an iCalendar file and hands it over
@@ -530,7 +520,7 @@ class _ScheduleEditorPageState extends State<ScheduleEditorPage> {
 
     Widget label(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
-          child: Text(text.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: paper.muted)),
+          child: Text(text, style: labelStyle(paper)),
         );
     Widget group(List<Widget> children) => Material(
           color: paper.panel,
@@ -688,22 +678,22 @@ class _ScheduleEditorPageState extends State<ScheduleEditorPage> {
                   if (draft != null && preview != null)
                     Container(
                       padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(14), border: Eink.enabled ? Border.all(width: 2) : null),
+                      decoration: BoxDecoration(color: paper.panel, borderRadius: BorderRadius.circular(Corners.panel), border: Eink.enabled ? Border.all(width: 2) : null),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             '${context.t.unitCount(_kind, draft.units.length)} · ${context.t.perDay(preview.pace)}',
-                            style: TextStyle(color: _cream, fontSize: 18, fontWeight: FontWeight.w800),
+                            style: TextStyle(color: paper.fg, fontSize: 18, fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             finish == null ? context.t.noLearningDays : context.t.planSpan(context.t.longDate(_start), context.t.longDate(finish), preview.learningDaysBetween(_start, finish.add(const Duration(days: 1)))),
-                            style: TextStyle(color: faded(_cream, 0.8), fontSize: 13.5),
+                            style: TextStyle(color: paper.muted, fontSize: 13.5),
                           ),
                           if (preview.assignmentFor(_start) case final a?) ...[
                             const SizedBox(height: 4),
-                            Text(context.t.firstPortion(a.label), style: TextStyle(color: _gold, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                            Text(context.t.firstPortion(a.label), style: TextStyle(color: paper.muted, fontSize: 13.5, fontWeight: FontWeight.w600)),
                           ],
                         ],
                       ),

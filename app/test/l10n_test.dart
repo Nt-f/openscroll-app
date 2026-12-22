@@ -72,8 +72,8 @@ void main() {
       expect(S.yi.weekday(DateTime.friday), 'פֿרײַטיק');
       expect(S.yi.dailyLearning, "דער טאָג'ס לערנען");
       expect(S.yi.navLibrary, 'ביבליאָטעק');
-      expect(S.he.mastheadDate(DateTime(2026, 11, 19)), 'יום חמישי · 19 בנובמבר');
-      expect(S.en.mastheadDate(DateTime(2026, 11, 19)), 'THURSDAY · 19 NOVEMBER');
+      expect(S.he.mastheadDate(DateTime(2026, 11, 19)), 'יום חמישי, 19 בנובמבר');
+      expect(S.en.mastheadDate(DateTime(2026, 11, 19)), 'Thursday, 19 November');
     });
 
     test('the setting maps to a locale and back to strings', () {

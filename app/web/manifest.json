@@ -3,7 +3,7 @@
     "short_name": "OpenScroll",
     "start_url": "./",
     "display": "standalone",
-    "background_color": "#f7f3ea",
+    "background_color": "#ffffff",
     "theme_color": "#1d1a16",
     "description": "An offline-first reader for the ArtScroll digital library: Talmud on the traditional page, Mishnah, Siddur, Chumash, and your daily learning.",
     "prefer_related_applications": false,

@@ -776,7 +776,7 @@ class SEn extends S {
   @override
   String monthShort(int m) => _months[m - 1].substring(0, 3);
   @override
-  String mastheadDate(DateTime d) => '${weekday(d.weekday)} · ${d.day} ${month(d.month)}'.toUpperCase();
+  String mastheadDate(DateTime d) => '${weekday(d.weekday)}, ${d.day} ${month(d.month)}';
   @override
   String get justNow => 'just now';
   @override
@@ -827,9 +827,9 @@ class SEn extends S {
   @override
   String followingWithSchedules(int n, int total, int schedules) => 'Following $n of $total + $schedules of your own · Choose';
   @override
-  String get continueCaps => 'CONTINUE';
+  String get continueCaps => 'Continue';
   @override
-  String get yourSchedulesCaps => 'YOUR SCHEDULES';
+  String get yourSchedulesCaps => 'Your schedules';
   @override
   String get paused => 'Paused';
   @override
@@ -910,7 +910,7 @@ class SEn extends S {
   @override
   String downloadVolume(String label) => 'Download volume $label'.trim();
   @override
-  String get contentsCaps => 'CONTENTS';
+  String get contentsCaps => 'Contents';
   @override
   String get notInLibrary => 'Not in your library';
   @override
@@ -1154,7 +1154,7 @@ class SEn extends S {
   @override
   String dafSemantics(String daf, int percent) => '$daf, $percent percent read';
   @override
-  String get siyumCaps => 'SIYUM';
+  String get siyumCaps => 'Siyum';
   @override
   String get finishedMesechta => 'You have finished the mesechta.';
   @override
@@ -1748,7 +1748,7 @@ class SEn extends S {
   @override
   String get chazarah => 'Chazarah';
   @override
-  String get chazarahCaps => 'CHAZARAH';
+  String get chazarahCaps => 'Chazarah';
   @override
   String spacingLabel(int days) => switch (days) { 1 => '1 day', 7 => '1 week', 14 => '2 weeks', 30 => '1 month', 60 => '2 months', 90 => '3 months', 180 => '6 months', 365 => '1 year', _ => '$days days' };
   @override
@@ -2060,7 +2060,7 @@ class SHe extends S {
   @override
   String monthShort(int m) => _months[m - 1];
   @override
-  String mastheadDate(DateTime d) => '${weekday(d.weekday)} · ${d.day} ב${month(d.month)}';
+  String mastheadDate(DateTime d) => '${weekday(d.weekday)}, ${d.day} ב${month(d.month)}';
   @override
   String get justNow => 'זה עתה';
   @override
@@ -3367,7 +3367,7 @@ class SYi extends S {
   @override
   String monthShort(int m) => _months[m - 1];
   @override
-  String mastheadDate(DateTime d) => '${weekday(d.weekday)} · ${d.day}טן ${month(d.month)}';
+  String mastheadDate(DateTime d) => '${weekday(d.weekday)}, ${d.day}טן ${month(d.month)}';
   @override
   String get justNow => 'יעצט';
   @override

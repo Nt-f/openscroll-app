@@ -169,7 +169,7 @@ class _ReadingBarState extends State<ReadingBar> with SingleTickerProviderStateM
               child: ExcludeSemantics(
                 child: Row(
                   children: [
-                    Text(program.toUpperCase(), style: muted.copyWith(letterSpacing: 0.9)),
+                    Text(program, style: muted),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(reference, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.2 * scale, fontWeight: FontWeight.w600, color: paper.fg)),
