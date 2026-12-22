@@ -13,7 +13,7 @@ Future<Directory> _dir(String name) async => Directory('${(await _root()).path}/
 Future<bool> modelFilesPresent(String name) async => File('${(await _dir(name)).path}/.complete').exists();
 
 Future<void> deleteModelFiles() async {
-  for (final r in [await _root(), await _root('readalong-probe')]) {
+  for (final r in [await _root(), await _root('readalong-probe'), await _root('readalong-ane')]) {
     if (await r.exists()) await r.delete(recursive: true);
   }
 }
@@ -27,38 +27,25 @@ Future<ModelFiles> ensureModelFiles(String name, String url, {void Function(int 
   );
 }
 
-/// The Neural Engine probe pack, unpacked in a folder of its own (so it
-/// never displaces the model): its folder.
-Future<String> ensureProbeFiles(String name, String url, {void Function(int done, int total)? progress}) async =>
-    (await _fetch(await _root('readalong-probe'), name, url, progress)).path;
-
-Future<String> readProbeFile(String path) => File(path).readAsString();
-
-Future<File> _aneMark(String name) async => File('${(await _dir(name)).path}/.ane-failed');
-
-/// The marker holds the Neural Engine's standing for the model on this
-/// device: "try" (asked for), "ok" (it has worked), or why it was given up
-/// on. No marker: never asked for, so not tried; see [aneOff].
-Future<String?> aneFailed(String name) async {
-  final f = await _aneMark(name);
-  if (!await f.exists()) return aneOff;
-  final s = (await f.readAsString()).trim();
-  return s == 'try' || s == 'ok' ? null : s;
+/// The Neural Engine pack, unpacked in a folder of its own (so it never
+/// displaces the model): its folder.
+Future<String> ensureAneFiles(String name, String url, {void Function(int done, int total)? progress}) async {
+  // an earlier version's test pack
+  final old = await _root('readalong-probe');
+  if (await old.exists()) await old.delete(recursive: true);
+  return (await _fetch(await _root('readalong-ane'), name, url, progress)).path;
 }
 
-Future<void> setAneFailed(String name, String? why) async {
-  final f = await _aneMark(name);
-  if (!await f.parent.exists()) await f.parent.create(recursive: true);
-  await f.writeAsString(why ?? 'try');
+Future<String> readAneFile(String path) => File(path).readAsString();
+
+Future<File> _standing() async => File('${(await getApplicationSupportDirectory()).path}/readalong-ane.json');
+
+Future<String?> readAneStanding() async {
+  final f = await _standing();
+  return await f.exists() ? f.readAsString() : null;
 }
 
-Future<void> setAneWorked(String name) async {
-  final f = await _aneMark(name);
-  if (await f.parent.exists()) await f.writeAsString('ok');
-}
-
-/// Why the Neural Engine is not tried when it has never been asked for.
-const aneOff = 'off unless asked for: the CPU is fast enough, and on some devices a Neural Engine load never finishes and slows the whole phone';
+Future<void> writeAneStanding(String json) async => (await _standing()).writeAsString(json, flush: true);
 
 /// [name] downloaded from [url] and unpacked into [root]/[name], once. Only
 /// one is kept in a root: an older one goes.

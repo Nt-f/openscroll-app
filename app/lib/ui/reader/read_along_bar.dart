@@ -282,7 +282,7 @@ class ReadAlongBar extends StatelessWidget {
   void _showReport(BuildContext context, ReadAlong e) {
     showDialog<void>(
       context: context,
-      // live: the Neural Engine test writes into it as it goes
+      // live: loading the Neural Engine writes into it as it goes
       builder: (c) => ListenableBuilder(
         listenable: e,
         builder: (c, _) {
@@ -290,7 +290,7 @@ class ReadAlongBar extends StatelessWidget {
           return AlertDialog(
             title: Text(c.t.readAlongEngine),
             content: SingleChildScrollView(
-              reverse: e.probing,
+              reverse: e.aneBusy,
               child: SelectableText(report, style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
             ),
             actionsOverflowDirection: VerticalDirection.up,
@@ -307,17 +307,14 @@ class ReadAlongBar extends StatelessWidget {
                     child: Text(c.t.readAlongShareRecording),
                   ),
                 ),
-              if (e.aneSkipped != null && !e.probing) TextButton(onPressed: e.retryAne, child: Text(c.t.readAlongRetryAne)),
-              // stops listening first: the test and the live model would share the device
-              TextButton(
-                onPressed: e.probing
-                    ? null
-                    : () async {
-                        if (e.active) await session.stop();
-                        await e.probeAne();
-                      },
-                child: e.probing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Text(c.t.readAlongTestAne),
-              ),
+              // the CPU goes on listening meanwhile
+              if (e.units != null)
+                TextButton(
+                  onPressed: e.aneBusy ? null : (e.units == 'ane' ? e.dropAne : e.tryAne),
+                  child: e.aneBusy
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Text(e.units == 'ane' ? c.t.readAlongUseCpu : c.t.readAlongTryAne),
+                ),
               TextButton(
                 onPressed: () => Clipboard.setData(ClipboardData(text: report)),
                 child: Text(c.t.readAlongCopyReport),

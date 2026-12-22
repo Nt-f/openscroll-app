@@ -25,30 +25,22 @@ Future<ModelFiles> ensureModelFiles({void Function(int done, int total)? progres
 /// Whether the model is already on this device.
 Future<bool> modelFilesPresent() => platform.modelFilesPresent(readAlongModel);
 
-/// The Neural Engine probe pack (Mishniac train/export_ane_probe.py): small
-/// cuts of the model, to find out what keeps the Neural Engine from loading
-/// it. Downloaded only when asked for, from the read-along report.
-const aneProbe = 'ane-probe-v1';
-const aneProbeUrl = 'https://models.nt-wrks.xyz/models/$aneProbe.zip';
+/// The same model rebuilt for the Neural Engine, in stages (Mishniac
+/// train/export_ane.py; about 113 MB). Downloaded only when asked for.
+const aneModel = 'ashk-k8n-ane-v1';
+const aneModelUrl = 'https://models.nt-wrks.xyz/models/$aneModel.zip';
 
-/// A text file of the probe pack.
-Future<String> readProbeFile(String path) => platform.readProbeFile(path);
+/// A text file of the Neural Engine pack.
+Future<String> readAneFile(String path) => platform.readAneFile(path);
 
-/// The probe pack's folder, downloading it first if need be.
-Future<String> ensureProbeFiles({void Function(int done, int total)? progress}) =>
-    platform.ensureProbeFiles(aneProbe, aneProbeUrl, progress: progress);
+/// The Neural Engine pack's folder, downloading it first if need be.
+Future<String> ensureAneFiles({void Function(int done, int total)? progress}) =>
+    platform.ensureAneFiles(aneModel, aneModelUrl, progress: progress);
 
-/// Why the Neural Engine is not to be tried for the model on this device:
-/// never asked for, or given up on. Null when it is to be tried (asked for
-/// with [setAneFailed] null, or it has worked: [setAneWorked]).
-Future<String?> aneFailed() => platform.aneFailed(readAlongModel);
-
-Future<void> setAneFailed(String? why) => platform.setAneFailed(readAlongModel, why);
-
-Future<void> setAneWorked() => platform.setAneWorked(readAlongModel);
-
-/// Why the Neural Engine is not tried when it has never been asked for.
-const aneOffReason = platform.aneOff;
+/// What this device's Neural Engine did with the pack, as saved (JSON; see
+/// AneStanding), or null.
+Future<String?> readAneStanding() => platform.readAneStanding();
+Future<void> writeAneStanding(String json) => platform.writeAneStanding(json);
 
 /// Removes the downloaded model (Settings, to free the space).
 Future<void> deleteModelFiles() => platform.deleteModelFiles();

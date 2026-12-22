@@ -7,10 +7,13 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 
 class CoreMlRun {
-  CoreMlRun(this.logp, this.frames, this.classes, this.ms);
+  CoreMlRun(this.logp, this.frames, this.classes, this.ms, [this.stageMs = const []]);
   final Float32List logp;
   final int frames, classes;
   final double ms;
+
+  /// Each stage's time, of a chain.
+  final List<double> stageMs;
 }
 
 abstract final class ReadAlongCoreML {
@@ -45,13 +48,32 @@ abstract final class ReadAlongCoreML {
     return CoreMlRun(r['logp']! as Float32List, r['frames']! as int, r['classes']! as int, (r['ms']! as num).toDouble());
   }
 
+  /// Runs [audio] (48000 samples) through the loaded stages [ids] in order:
+  /// each one's output is the next one's input. The first takes the audio
+  /// folded into rows, starting at [rowStarts]; the last gives logits, which
+  /// come back as log-probs.
+  static Future<CoreMlRun> runChain(List<int> ids, Float32List audio, List<int> rowStarts) async {
+    final r = (await _ch.invokeMapMethod<String, Object?>('runChain', {'ids': ids, 'audio': audio, 'rowStarts': rowStarts}))!;
+    return CoreMlRun(r['logp']! as Float32List, r['frames']! as int, r['classes']! as int, (r['ms']! as num).toDouble(),
+        [for (final m in r['stageMs']! as List) (m as num).toDouble()]);
+  }
+
+  /// The device's model name and system, for the report; empty if unknown.
+  static Future<String> device() async {
+    try {
+      return await _ch.invokeMethod<String>('device') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Where each op of the model would run on [units] (iOS 17.4 / macOS 14.4):
   /// {ops, byDevice: {ane, gpu, cpu, none}, cost: {...}, offAne: [...]}, or {unavailable: why}.
   static Future<Map<String, Object?>> plan(String compiled, String units) async =>
       (await _ch.invokeMapMethod<String, Object?>('plan', {'path': compiled, 'units': units})) ?? const {};
 
   /// One run on zeros of the model's own input shape: milliseconds and the
-  /// output shapes. For probing which models the Neural Engine takes.
+  /// output shapes: a loaded model's first run, which prepares it.
   static Future<(double, String)> runZeros(int id) async {
     final r = (await _ch.invokeMapMethod<String, Object?>('runZeros', {'id': id}))!;
     return ((r['ms']! as num).toDouble(), '${r['outputs']}');

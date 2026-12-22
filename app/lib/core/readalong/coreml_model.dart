@@ -1,8 +1,8 @@
-/// The acoustic model on Core ML (Apple Neural Engine), as the tracker's
+/// The acoustic model on Core ML (the CPU, or the Neural Engine), as the tracker's
 /// [AcousticModel].
 ///
 /// The model takes exactly 3 s (48000 samples), already normalised: one fixed
-/// shape keeps the whole graph on the Neural Engine. [modelWindow] makes any
+/// shape is what the Neural Engine needs. [modelWindow] makes any
 /// window fit: normalise over the real samples, pad on the left by whole
 /// frames (so frame k still means samples 320k…), and drop the padding's
 /// frames from the output. Scored in Python on the owner's readings, the
@@ -14,6 +14,7 @@ import 'dart:typed_data';
 
 import 'package:readalong_coreml/readalong_coreml.dart';
 
+import 'ane_chain.dart';
 import 'tracker.dart';
 
 const modelSamples = 48000;
@@ -54,23 +55,42 @@ ModelWindow modelWindow(Float32List x) {
 }
 
 class CoreMlAcousticModel implements AcousticModel {
-  CoreMlAcousticModel(this.id, {this.units = 'ane'});
+  CoreMlAcousticModel(this.id);
 
-  /// The loaded model (ReadAlongCoreML.load) and the units it runs on.
+  /// The whole model, on the CPU (ReadAlongCoreML.load).
   final int id;
-  final String units;
+
+  /// The model on the Neural Engine, once it is ready: used instead, from the
+  /// next run on. A run that fails there goes back to the CPU for good.
+  AneChain? ane;
+  void Function(Object error)? onAneError;
+
+  String get units => ane == null ? 'cpu' : 'ane';
 
   @override
   int get blank => 0;
 
-  /// The last run's own time on Core ML (prediction only), in ms.
+  /// The last run's own time on Core ML (prediction only), in ms; and each
+  /// stage's, on the Neural Engine.
   double lastMs = 0;
+  List<double> stageMs = const [];
 
   @override
   Future<Emissions> run(Float32List audio, int start) async {
     final w = modelWindow(audio);
-    final r = await ReadAlongCoreML.run(id, w.input);
+    final chain = ane;
+    CoreMlRun? r;
+    if (chain != null) {
+      try {
+        r = await ReadAlongCoreML.runChain(chain.ids, w.input, chain.rowStarts);
+      } catch (e) {
+        if (identical(ane, chain)) ane = null;
+        onAneError?.call(e);
+      }
+    }
+    r ??= await ReadAlongCoreML.run(id, w.input);
     lastMs = r.ms;
+    stageMs = r.stageMs;
     final frames = math.max(0, math.min(w.frames, r.frames - w.dropFrames));
     return Emissions(
       Float32List.sublistView(r.logp, w.dropFrames * r.classes, (w.dropFrames + frames) * r.classes),
