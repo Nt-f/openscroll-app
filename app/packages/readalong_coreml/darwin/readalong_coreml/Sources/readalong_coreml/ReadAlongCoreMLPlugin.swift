@@ -342,16 +342,14 @@ public class ReadAlongCoreMLPlugin: NSObject, FlutterPlugin, FlutterStreamHandle
     let frames = logits.shape[3].intValue
     let (sc, sf) = (logits.strides[1].intValue, logits.strides[3].intValue)
     var flat = [Float](repeating: 0, count: frames * classes)
-    logits.withUnsafeBytes { raw in
-      let p = raw.bindMemory(to: Float.self)
-      for t in 0..<frames {
-        var top = -Float.infinity
-        for c in 0..<classes { top = max(top, p[c * sc + t * sf]) }
-        var sum: Float = 0
-        for c in 0..<classes { sum += exp(p[c * sc + t * sf] - top) }
-        let norm = top + log(sum)
-        for c in 0..<classes { flat[t * classes + c] = p[c * sc + t * sf] - norm }
-      }
+    let p = logits.dataPointer.bindMemory(to: Float.self, capacity: classes * sc)
+    for t in 0..<frames {
+      var top = -Float.infinity
+      for c in 0..<classes { top = max(top, p[c * sc + t * sf]) }
+      var sum: Float = 0
+      for c in 0..<classes { sum += exp(p[c * sc + t * sf] - top) }
+      let norm = top + log(sum)
+      for c in 0..<classes { flat[t * classes + c] = p[c * sc + t * sf] - norm }
     }
     let bytes = flat.withUnsafeBufferPointer { Data(buffer: $0) }
     return [
