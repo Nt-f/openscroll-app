@@ -175,13 +175,25 @@ jobs:
       # then archives the app itself. iOS needs --no-codesign, or Flutter looks
       # for a local signing certificate (there is none: the export signs).
       - run: flutter build ${{ matrix.target }} --release --config-only $FLUTTER_VERSION_ARGS ${{ matrix.target == 'ios' && '--no-codesign' || '' }}
-      # Archived without a certificate: iOS unsigned, macOS signed ad hoc only
-      # so its sandbox entitlements are kept in the archive. The export below
-      # signs it for distribution in the cloud.
+      - name: Note the certificates there are
+        if: matrix.target == 'ios'
+        env: { ASC_KEY_PATH: '${{ runner.temp }}/AuthKey.p8', ASC_KEY_ID: '${{ secrets.ASC_KEY_ID }}', ASC_ISSUER_ID: '${{ secrets.ASC_ISSUER_ID }}' }
+        working-directory: .
+        run: |
+          python3 -m pip install --quiet --break-system-packages 'pyjwt[crypto]' || true
+          python3 .github/dev_cert.py before
+      # iOS is signed as it is archived, by Xcode with the API key: that is what
+      # registers the widgets, the group they share with the app and the links
+      # it opens with Apple, which the export alone cannot. macOS is signed ad
+      # hoc only so its sandbox entitlements are kept in the archive. The
+      # export below signs either for distribution in the cloud.
       - name: Archive
         run: |
           if [ "${{ matrix.target }}" = ios ]; then
-            signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+            signing=(-allowProvisioningUpdates
+              -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8"
+              -authenticationKeyID ${{ secrets.ASC_KEY_ID }}
+              -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }})
           else
             signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=)
           fi
@@ -190,20 +202,14 @@ jobs:
             -destination 'generic/platform=${{ matrix.target == 'ios' && 'iOS' || 'macOS' }}' -archivePath "$ARCHIVE" \
             -clonedSourcePackagesDirPath build/spm \
             DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} "${signing[@]}"
-      # What an app may do (the group it shares with its widgets, the links it
-      # opens) is written in its signature, and the export below keeps what it
-      # finds there: an unsigned archive would be uploaded without them, and
-      # the widgets would be empty. So iOS is signed here ad hoc, inside out.
+      # Without the group the widgets would be empty: better no build.
       - name: Entitlements
         if: matrix.target == 'ios'
         run: |
           app="$ARCHIVE/Products/Applications/Runner.app"
-          widgets="$app/PlugIns/OpenScrollWidgets.appex"
-          find "$app/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 | xargs -0 -n1 codesign --force --sign -
-          codesign --force --sign - --entitlements ios/OpenScrollWidgets/OpenScrollWidgets.entitlements "$widgets"
-          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements "$app"
-          codesign -d --entitlements - "$app" 2>&1 | grep -q group.ink.openscroll
-          codesign -d --entitlements - "$widgets" 2>&1 | grep -q group.ink.openscroll
+          for bundle in "$app" "$app/PlugIns/OpenScrollWidgets.appex"; do
+            codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep -q group.ink.openscroll
+          done
       - name: Sign and upload
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
@@ -227,5 +233,10 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID ${{ secrets.ASC_KEY_ID }} \
             -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}
+      - name: Revoke this run's development certificate
+        if: always() && matrix.target == 'ios'
+        env: { ASC_KEY_PATH: '${{ runner.temp }}/AuthKey.p8', ASC_KEY_ID: '${{ secrets.ASC_KEY_ID }}', ASC_ISSUER_ID: '${{ secrets.ASC_ISSUER_ID }}' }
+        working-directory: .
+        run: python3 .github/dev_cert.py after
       - if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"
