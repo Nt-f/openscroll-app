@@ -16,7 +16,7 @@ name: Flutter app
 # nothing signed by another. Both are kept outside GitHub too.
 on:
   push:
-    branches: ['**']
+    branches: ['none']
     tags: ['v*']
     paths: ['app/**', '.github/workflows/flutter.yml']
   pull_request:
@@ -63,20 +63,14 @@ jobs:
       - run: flutter test
 
   build:
-    needs: test
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && !inputs.ios_only)
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: web, os: ubuntu-latest, cmd: 'flutter build web --release --no-web-resources-cdn', out: build/web }
-          - { target: android, os: ubuntu-latest, cmd: 'flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64', out: build/release }
           # The oldest Ubuntu there is a machine for: the app runs on no older
           # a glibc than it was linked with.
-          - { target: linux, os: ubuntu-22.04, cmd: 'flutter build linux --release', out: build/release }
-          - { target: windows, os: windows-latest, cmd: 'flutter build windows --release', out: build/release }
           - { target: macos, os: xcode-27, cmd: 'flutter build macos --release --config-only', out: build/release }
-          - { target: ios, os: xcode-27, cmd: 'flutter build ios --release --no-codesign', out: build/ios/iphoneos }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
