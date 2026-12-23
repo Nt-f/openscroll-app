@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on the icon; the capability lets an assistant hand a search on. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_today"
+        android:shortcutShortLabel="@string/shortcut_today">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ink.openscroll"
+            android:targetClass="ink.openscroll.MainActivity"
+            android:data="openscroll://today"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="continue"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_continue"
+        android:shortcutShortLabel="@string/shortcut_continue">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ink.openscroll"
+            android:targetClass="ink.openscroll.MainActivity"
+            android:data="openscroll://continue"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ink.openscroll"
+            android:targetClass="ink.openscroll.MainActivity"
+            android:data="openscroll://search"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="saved"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_saved"
+        android:shortcutShortLabel="@string/shortcut_saved">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ink.openscroll"
+            android:targetClass="ink.openscroll.MainActivity"
+            android:data="openscroll://saved"/>
+    </shortcut>
+    <capability android:name="actions.intent.GET_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ink.openscroll"
+            android:targetClass="ink.openscroll.MainActivity">
+            <url-template android:value="openscroll://search{?q}"/>
+            <parameter android:name="thing.name" android:key="q"/>
+        </intent>
+    </capability>
+</shortcuts>

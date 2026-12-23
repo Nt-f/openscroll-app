@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api.dart';
 import '../core/catalog.dart';
 import '../core/daily_learning.dart';
+import '../core/free_texts.dart' show isFreeFile;
 import '../core/storage.dart';
 import '../core/transport.dart';
 import 'settings.dart';
@@ -45,6 +46,7 @@ class Session extends ChangeNotifier {
     store
       ..keepReading = settings.keepReading
       ..readingLimit = limit;
+    catalog.showFree = settings.fetchSefaria;
     if (tighter) store.evict();
   }
 
@@ -182,12 +184,12 @@ class Session extends ChangeNotifier {
   }
 
   Future<String> contents(String sku) => _inForeground(() async {
-        await ready();
+        if (!isFreeSku(sku)) await ready();
         return store.contentsJson(api, sku);
       });
 
   Future<Uint8List> file(String name) => _inForeground(() async {
-        if (!await store.has(name)) await ready();
+        if (!isFreeFile(name) && !await store.has(name)) await ready();
         return store.file(api, name);
       });
 }

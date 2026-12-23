@@ -21,9 +21,11 @@ import io.flutter.plugin.common.MethodChannel
 // VIEW filter for artscroll:// or app.artscroll.com, which would compete
 // with the official app for its own links.
 //
-// Taps on the home-screen widget (TodayWidget.kt) arrive the same way, as
-// an OPEN_LEARNING intent with an openscroll:// link, over a channel of
-// their own (lib/state/launch_inbox.dart).
+// OpenScroll's own links arrive the same way, over a channel of their own
+// (lib/state/launch_inbox.dart): from the widgets (TodayWidget.kt) as an
+// OPEN_LEARNING intent; from the shortcuts, an assistant or anywhere else as
+// VIEW, openscroll:// or https://openscroll.ink/app. What they may open is
+// decided in Dart (lib/core/app_links.dart), as any app can send one.
 class MainActivity : FlutterActivity() {
     companion object {
         private const val KEY_ALIAS = "openscroll_content"
@@ -42,7 +44,7 @@ class MainActivity : FlutterActivity() {
         // it; reading it again would reopen the link.
         if (savedInstanceState == null) {
             pending = sharedText(intent)
-            pendingLink = widgetLink(intent)
+            pendingLink = appLink(intent)
         }
     }
 
@@ -82,7 +84,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        widgetLink(intent)?.let { link ->
+        appLink(intent)?.let { link ->
             val live = launch
             if (live != null) live.invokeMethod("open", link) else pendingLink = link
             return
@@ -142,10 +144,10 @@ class MainActivity : FlutterActivity() {
         return intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
     }
 
-    private fun widgetLink(intent: Intent?): String? {
-        if (intent?.action != TodayWidget.ACTION_OPEN) return null
+    private fun appLink(intent: Intent?): String? {
+        if (intent?.action != TodayWidget.ACTION_OPEN && intent?.action != Intent.ACTION_VIEW) return null
         // As for a share: Recents hands back the tap that first opened it.
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
-        return intent.dataString?.takeIf { it.startsWith("openscroll://") }
+        return intent.dataString?.takeIf { it.startsWith("openscroll://") || it.startsWith("https://openscroll.ink/") }
     }
 }

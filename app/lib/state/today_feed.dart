@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../core/app_links.dart' show deviceLink;
 import '../core/daily_learning.dart';
 import '../core/reminders.dart';
 import '../core/schedules.dart' show dateOnly;
@@ -119,6 +120,9 @@ class TodayFeed with WidgetsBindingObserver {
     final now = _clock();
     final today = dateOnly(now);
     _armMidnight(now);
+    // Before anything is sent out: what goes out must have them in it.
+    await TodayWidget.takeTicks((t) => library.setDone(t.calendar, t.done, t.day));
+    if (!_started) return;
     if (TodayWidget.supported) await _pushWidget(today);
     if (ReminderService.supported) await _pushReminders(now, today);
   }
@@ -149,6 +153,7 @@ class TodayFeed with WidgetsBindingObserver {
                   reference: referenceIn(t, e.reference),
                   done: library.isDone(e.calendar, d),
                   link: learnLink(e.calendar, d),
+                  calendar: e.calendar,
                 ),
             ],
           ),
@@ -156,6 +161,12 @@ class TodayFeed with WidgetsBindingObserver {
     final json = encodeWidgetPayload(buildWidgetPayload(
       days: days,
       rtl: t.rtl,
+      place: switch (library.recents.firstOrNull) {
+        // By section alone: the reader goes to where it was left in it, and
+        // the widget is not redrawn at every paragraph read.
+        final r? => WidgetPlace(title: r.title, book: r.book, link: deviceLink(Place(sku: r.place.sku, file: r.place.file, cat: r.place.cat).route)),
+        _ => null,
+      },
       words: WidgetWords(
         heading: t.dailyLearning,
         learnedOf: t.learnedOf,
@@ -163,6 +174,8 @@ class TodayFeed with WidgetsBindingObserver {
         nothingScheduled: t.nothingScheduled,
         reviews: t.reviewsOwed,
         openApp: t.widgetOpenApp,
+        markLearned: t.markLearned,
+        continueReading: t.continueReading,
       ),
     ));
     if (json == _sentWidget) return;

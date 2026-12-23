@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The icon's shortcuts and the Continue widget's name in the picker. -->
+    <string name="shortcut_today">Today</string>
+    <string name="shortcut_continue">Continue reading</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_saved">Saved</string>
+    <string name="continue_widget_description">The place you last read.</string>
+</resources>

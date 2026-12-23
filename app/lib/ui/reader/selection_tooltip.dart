@@ -48,8 +48,29 @@ class SelectionAnchors extends ChangeNotifier {
 
   void unregister(Object owner) {
     _bounds.remove(owner);
-    if (_sources.remove(owner) != null) notifyListeners();
+    if (_sources.remove(owner) != null) _tellAfter();
     if (identical(_tooltipOwner, owner)) _tooltipRect = _tooltipOwner = null;
+  }
+
+  bool _gone = false, _telling = false;
+
+  /// Told once the frame is over: a phrase leaves as its paragraph is thrown
+  /// away, when nothing may be asked to draw itself again.
+  void _tellAfter() {
+    if (_telling) return;
+    _telling = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _telling = false;
+        if (!_gone) notifyListeners();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
   }
 
   Object? _tooltipOwner;

@@ -29,3 +29,7 @@
   Cache-Control: no-cache
 /app/canvaskit/*
   Cache-Control: no-cache
+# Which app opens links to /app (docs/deep-links.md). It has no extension to
+# be known by, and Apple asks for JSON.
+/.well-known/apple-app-site-association
+  Content-Type: application/json

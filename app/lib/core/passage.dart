@@ -40,7 +40,14 @@ String plainText(List<Run> runs) {
 /// [location] is the section's printed name and [book] the book's title. A
 /// daf's name already starts with its tractate, which is the book, so the
 /// shelf names the work instead of the tractate twice.
-String passageCitation({required String location, required String book, required String shelf}) {
+///
+/// [free] is the free edition's own credit, in ArtScroll's place.
+String passageCitation({required String location, required String book, required String shelf, String? free}) {
+  if (free != null) {
+    final loc = location.trim(), title = book.trim();
+    final at = loc.isEmpty || loc.toLowerCase().startsWith(title.toLowerCase()) ? (loc.isEmpty ? title : loc) : '$title, $loc';
+    return '$at — $free, Sefaria';
+  }
   final loc = location.trim(), title = book.trim(), work = shelf.trim();
   if (loc.isEmpty) return title.isEmpty ? 'ArtScroll' : '$title — ArtScroll';
   final repeats = title.isEmpty || loc.toLowerCase().startsWith(title.toLowerCase());
@@ -50,9 +57,10 @@ String passageCitation({required String location, required String book, required
 
 /// The reader's own link to [place], on the app's public address [base].
 ///
-/// Only the web build has an address of its own (Uri.base), and its routes
-/// sit after a '#' (no URL strategy is set). A native app, or a page served
-/// from this machine, has nothing another reader could open: null.
+/// The web build's is its own (Uri.base), and its routes
+/// sit after a '#' (no URL strategy is set); the installed apps give the
+/// public one. A page served from this machine has nothing another reader
+/// could open: null.
 String? passageLink(Uri? base, Place place) {
   if (base == null || !(base.scheme == 'https' || base.scheme == 'http')) return null;
   final host = base.host;

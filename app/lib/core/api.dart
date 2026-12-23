@@ -11,7 +11,9 @@ import 'package:pointycastle/asn1.dart';
 import 'package:pointycastle/export.dart';
 
 import 'bnh.dart';
+import 'catalog.dart' show isFreeSku;
 import 'entry_codec.dart' show cipherFor;
+import 'free_texts.dart';
 import 'server_search.dart';
 import 'transport.dart';
 import 'workers.dart';
@@ -183,10 +185,23 @@ class ArtScrollApi implements BnhApi {
   /// One file of a volume — XML, XHTML, PDF or an image — as raw bytes.
   Future<Uint8List> getFile(String filename) async => (await _fetchFile(filename, null))!;
 
+  /// The free edition's texts, which are not ArtScroll's: its volumes and
+  /// files are answered from there and never asked of ArtScroll.
+  static FreeTexts? free;
+  FreeTexts get _freeTexts => free ?? (throw FreeTextUnavailable('no list of books'));
+
+  /// Called before the files of [skus] are downloaded one by one.
+  Future<void> prepare(Iterable<String> skus) async {
+    for (final sku in skus.where(isFreeSku)) {
+      await _freeTexts.prepare(sku);
+    }
+  }
+
   /// The file as it came, read on a worker: decrypting and unpacking one is
   /// milliseconds on the interface's thread, many times a second in a
   /// download.
   Future<Uint8List?> _fetchFile(String filename, String? since) async {
+    if (isFreeFile(filename)) return _freeTexts.page(filename);
     final response = await _send('file', _sinceParams(filename, since));
     final file = await Workers.run(_readFile, (response: response, filename: filename, deviceId: deviceId, since: since != null), weight: response.body.length);
     return file == null ? null : _keepServed(filename, file);
@@ -240,6 +255,7 @@ class ArtScrollApi implements BnhApi {
   /// with the server's date for each: what the official app compares against
   /// its stored copies to refresh them. Empty when the volume has none.
   Future<Map<String, String>> getExtraFiles(String sku) async {
+    if (isFreeSku(sku)) return const {};
     final result = await _call('extra_files', {'sku': sku});
     final payload = result['data'];
     if (payload is! String || payload.isEmpty) return const {};
@@ -286,7 +302,7 @@ class ArtScrollApi implements BnhApi {
   /// [FileUnchanged] when the server has nothing newer (see
   /// [getFileIfChanged]). Names without one are fetched outright.
   Future<Map<String, Object>> getFilesIfChanged(List<String> filenames, Map<String, String> since) async {
-    if (!canBatch || filenames.length == 1) return _oneByOne(filenames, since);
+    if (!canBatch || filenames.length == 1 || filenames.any(isFreeFile)) return _oneByOne(filenames, since);
     final forms = [for (final f in filenames) _signedForm('file', _sinceParams(f, since[f]))];
     final response = await transport.send(
       'POST',
@@ -375,6 +391,7 @@ class ArtScrollApi implements BnhApi {
   }
 
   Future<String> getContents(String sku) async {
+    if (isFreeSku(sku)) return jsonEncode(_freeTexts.book(sku)?.contents ?? (throw FormatException('No free volume $sku')));
     final first = await _getPage(sku, 0, contentsPageSize);
     final items = <dynamic>[...(first['pages'] as List? ?? const [])];
     final total = _asInt(first['total']);
@@ -403,6 +420,7 @@ class ArtScrollApi implements BnhApi {
   /// Whether this account may open [sku], at the cost of one row of its
   /// contents: true, false on the store's refusal. A network failure throws.
   Future<bool> canOpen(String sku) async {
+    if (isFreeSku(sku)) return true;
     try {
       await _getPage(sku, 0, 1);
       return true;

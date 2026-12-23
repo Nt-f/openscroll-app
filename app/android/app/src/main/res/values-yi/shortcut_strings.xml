@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The icon's shortcuts and the Continue widget's name in the picker. -->
+    <string name="shortcut_today">היינט</string>
+    <string name="shortcut_continue">לייענען ווייטער</string>
+    <string name="shortcut_search">זוכן</string>
+    <string name="shortcut_saved">אפגעהיטן</string>
+    <string name="continue_widget_description">דאס לעצטע ארט וואו איר האט געלייענט.</string>
+</resources>

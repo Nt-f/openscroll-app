@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_links.dart' show webHome;
 import '../../core/bnh.dart';
 import '../../eink/eink_theme.dart';
 import '../../eink/eink.dart';
@@ -52,6 +53,7 @@ import 'marks.dart';
 import '../../render/mishnah_page.dart';
 import 'mishnah_page.dart';
 import 'page_views.dart';
+import '../open_link.dart' show freeInstead;
 import 'reader_panels.dart';
 import 'reading_bar.dart';
 import 'search_sheet.dart';
@@ -1314,9 +1316,12 @@ class _ReaderState extends State<_Reader> {
         location: sectionLabel(reader.entryByFile[file]),
         book: reader.book?.title ?? reader.title,
         shelf: category == null ? '' : context.t.shelfTitle(category),
+        free: reader.book?.lang == freeLang ? reader.book!.description : null,
       ),
       link: passageLink(
-        kIsWeb ? Uri.base : null,
+        // From an installed app, the web reader's address: it opens there, or
+        // in the app where that is installed (core/app_links.dart).
+        kIsWeb ? Uri.base : Uri.parse(webHome),
         Place(sku: reader.skuByFile[file] ?? reader.sku, file: file, anchor: anchor, cat: category?.id ?? ''),
       ),
     );
@@ -1429,7 +1434,17 @@ class _ReaderState extends State<_Reader> {
         message: context.t.notInLibraryMessage,
         action: book == null
             ? null
-            : FilledButton(onPressed: () => context.pushReplacement(book.path), child: Text(book.title)),
+            : Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  // The same page, when it can be told which that is.
+                  if (freeInstead(context.read<Session>().catalog, book, reader.requestedFile) case final free?)
+                    FilledButton(onPressed: () => context.pushReplacement(free.route), child: Text(context.t.readFreeEdition)),
+                  OutlinedButton(onPressed: () => context.pushReplacement(book.path), child: Text(book.title)),
+                ],
+              ),
       );
     } else if (reader.error != null) {
       body = EmptyState(

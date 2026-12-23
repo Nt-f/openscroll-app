@@ -1,19 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Taps on the home-screen widget: which reading (or Today) it opened.
+/// Links that open the app: the widgets', the shortcuts', App Intents' and
+/// AppFunctions', and OpenScroll's own from anywhere (core/app_links.dart).
 ///
-/// The same shape as ShareInbox, over MainActivity's `openscroll/launch`
-/// channel: the activity holds the link that launched it until asked
+/// The same shape as ShareInbox, over the `openscroll/launch` channel of
+/// MainActivity (Android) and LinkInbox.swift (iOS): the native side holds the link that launched it until asked
 /// ([listen] takes it), and hands over each later tap while the app is open.
-/// The links are core/reminders.dart's (learnLink, todayLink). Reminder taps
+/// Reminder taps
 /// arrive through the notifications plugin instead (ReminderService).
 class LaunchInbox {
   LaunchInbox._();
 
   static const _channel = MethodChannel('openscroll/launch');
 
-  static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  static bool get supported => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   static Future<void> listen(void Function(String link) onLink) async {
     if (!supported) return;

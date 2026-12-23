@@ -9,6 +9,9 @@ import 'eink/eink_scroll.dart';
 import 'eink/eink_theme.dart';
 import 'eink/keyboard_view.dart';
 import 'eink/status_bar.dart';
+import 'core/app_links.dart';
+import 'core/links.dart' show LinkTarget;
+import 'core/reminders.dart' show learnLink;
 import 'l10n/strings.dart';
 import 'state/launch_inbox.dart';
 import 'state/library.dart';
@@ -58,7 +61,7 @@ final router = GoRouter(
         GoRoute(path: '/', pageBuilder: (c, s) => const NoTransitionPage(child: HomePage())),
         GoRoute(
           path: '/library',
-          pageBuilder: (c, s) => const NoTransitionPage(child: LibraryPage()),
+          pageBuilder: (c, s) => NoTransitionPage(child: LibraryPage(query: s.uri.queryParameters['q'])),
           routes: [
             GoRoute(
               path: ':cat',
@@ -90,6 +93,12 @@ final router = GoRouter(
         GoRoute(path: '/print', builder: (c, s) => const PrintPage()),
       ],
     ),
+    // Links by name (core/app_links.dart), as the web reader is given them;
+    // the installed apps read the same ones as they arrive.
+    GoRoute(path: '/today', redirect: (c, s) => '/'),
+    GoRoute(path: '/search', redirect: (c, s) => _pageOf(s.uri)),
+    GoRoute(path: '/continue', redirect: (c, s) => c.read<LibraryState>().recents.firstOrNull?.place.route ?? '/'),
+    for (final path in ['/learn', '/daf', '/daf/:tractate', '/daf/:tractate/:daf']) GoRoute(path: path, builder: (c, s) => _LinkPage('$webHome#${s.uri}')),
     // Learn mode's own pages, over everything, as the reader is.
     GoRoute(path: '/learn/calibrate', parentNavigatorKey: _rootKey, builder: (c, s) => const CalibrationPage()),
     GoRoute(path: '/learn/review', parentNavigatorKey: _rootKey, builder: (c, s) => const ReviewPage()),
@@ -116,6 +125,34 @@ final router = GoRouter(
   ],
 );
 
+String _pageOf(Uri uri) => switch (parseAppLink('$webHome#$uri')) { PageLink(:final route) => route, _ => '/' };
+
+/// A link that takes some finding (which volume holds the daf): opened over
+/// Today, in place of this.
+class _LinkPage extends StatefulWidget {
+  const _LinkPage(this.link);
+  final String link;
+
+  @override
+  State<_LinkPage> createState() => _LinkPageState();
+}
+
+class _LinkPageState extends State<_LinkPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final app = context.findAncestorStateOfType<_OpenScrollAppState>();
+      router.go('/');
+      app?._openLink(widget.link);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold();
+}
+
 class OpenScrollApp extends StatefulWidget {
   const OpenScrollApp({super.key});
 
@@ -131,8 +168,9 @@ class _OpenScrollAppState extends State<OpenScrollApp> {
     // the library rather than racing the router to its first page.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ShareInbox.listen(_openShared);
-      // A tap on the home-screen widget or on a reminder, the same way.
-      LaunchInbox.listen(_openLearning);
+      // A widget, a shortcut, Siri or an assistant, one of OpenScroll's own
+      // links from anywhere; and a tap on a reminder.
+      LaunchInbox.listen(_openLink);
       // Settings… in the menu bar (macOS, iPadOS).
       MenuCommands.listen(onSettings: _openSettings);
       final reminders = context.read<TodayFeed>().reminders;
@@ -152,6 +190,45 @@ class _OpenScrollAppState extends State<OpenScrollApp> {
   void _openSettings() {
     if (!mounted || router.state.uri.path == '/settings') return;
     router.push('/settings');
+  }
+
+  /// Opens one of OpenScroll's own links (core/app_links.dart). One that is
+  /// not, or that names nothing here, leaves the app as it was.
+  void _openLink(String link) {
+    switch (parseAppLink(link)) {
+      case PageLink(:final route):
+        _show(route);
+      case ContinueLink():
+        _show(context.read<LibraryState>().recents.firstOrNull?.place.route ?? '/');
+      case final DafLink daf:
+        _openDaf(daf);
+      case LearnLink(:final calendar, :final day):
+        _openLearning(learnLink(calendar, day));
+      case null:
+        break;
+    }
+  }
+
+  /// A tab is gone to; anything else is opened over what is there, with the
+  /// way back, unless it is what is there.
+  void _show(String route) {
+    if (!mounted || router.state.uri.toString() == route) return;
+    const tabs = {'/', '/library', '/saved', '/settings'};
+    tabs.contains(Uri.parse(route).path) ? router.go(route) : router.push(route);
+  }
+
+  Future<void> _openDaf(DafLink daf) async {
+    if (!mounted) return;
+    final settings = context.read<Settings>();
+    await openTarget(
+      LinkTarget(file: daf.file),
+      session: context.read<Session>(),
+      settings: settings,
+      library: context.read<LibraryState>(),
+      router: router,
+      messenger: _messengerKey.currentState,
+      t: S.forSetting(settings.uiLanguage),
+    );
   }
 
   void _openLearning(String link) {

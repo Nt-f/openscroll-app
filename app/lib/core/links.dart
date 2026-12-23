@@ -119,7 +119,7 @@ LinkParse _parse(Uri uri, String raw) {
     // /Books/<SKU>.html: a volume, nothing more.
     if (segments.length == 2 && segments[0].toLowerCase() == 'books') {
       final sku = segments[1].replaceFirst(RegExp(r'\.html?$', caseSensitive: false), '');
-      if (_safeSku(sku)) return LinkParse.ok(LinkTarget(sku: sku));
+      if (safeSku(sku)) return LinkParse.ok(LinkTarget(sku: sku));
     }
     return const LinkParse.failed(LinkProblem.unsupported);
   }
@@ -218,7 +218,7 @@ LinkParse _target(Map<String, String> fields) {
   if (reference == null) return const LinkParse.failed(LinkProblem.unreadable);
 
   final file = epub ? named : reference.file;
-  if (file == null || file == '.xml' || !_safeFile(file)) return const LinkParse.failed(LinkProblem.unreadable);
+  if (file == null || file == '.xml' || !safeFile(file)) return const LinkParse.failed(LinkProblem.unreadable);
 
   // A verse's page names its set even when the link names no volume.
   final sku = reference.sku ??
@@ -227,26 +227,26 @@ LinkParse _target(Map<String, String> fields) {
         _ when file.startsWith('rmbm-') => 'RAMBAM',
         _ => null,
       };
-  if (sku != null && !_safeSku(sku)) return const LinkParse.failed(LinkProblem.unreadable);
+  if (sku != null && !safeSku(sku)) return const LinkParse.failed(LinkProblem.unreadable);
   return LinkParse.ok(LinkTarget(
     sku: sku,
     file: file,
-    ids: reference.ids.where(_safeId).toList(),
+    ids: reference.ids.where(safeId).toList(),
     category: category,
   ));
 }
 
 /// Conservative shapes for what goes into a route and a store request: a
 /// link from anywhere must not smuggle a path or a query through.
-bool _safeSku(String sku) => RegExp(r'^[A-Za-z0-9_-]{2,24}$').hasMatch(sku);
-bool _safeFile(String file) => RegExp(r"^[A-Za-z0-9][A-Za-z0-9 _.'-]{0,160}$").hasMatch(file) && !file.contains('..');
-bool _safeId(String id) => RegExp(r'^[A-Za-z0-9_.:-]{1,160}$').hasMatch(id);
+bool safeSku(String sku) => RegExp(r'^[A-Za-z0-9_-]{2,24}$').hasMatch(sku);
+bool safeFile(String file) => RegExp(r"^[A-Za-z0-9][A-Za-z0-9 _.'-]{0,160}$").hasMatch(file) && !file.contains('..');
+bool safeId(String id) => RegExp(r'^[A-Za-z0-9_.:-]{1,160}$').hasMatch(id);
 
 /// A Talmud page's file, `tal-bav-eng-pesachim-002a.xml`, in its parts: the
 /// Talmud (bav, yer), the edition (eng, heb, vil), the tractate as the file
 /// spells it, and the daf (Bavli only; a Yerushalmi page counts otherwise).
 ({String talmud, String edition, String tractate, int? daf})? talmudFile(String file) {
-  final m = RegExp(r'^tal-(bav|yer)-(eng|heb|vil)-(.+?)-0*(\d+)([ab]?)\.xml$').firstMatch(file);
+  final m = RegExp(r'^tal-(bav|yer)-(eng|heb|vil|sef)-(.+?)-0*(\d+)([ab]?)\.xml$').firstMatch(file);
   if (m == null) return null;
   return (talmud: m[1]!, edition: m[2]!, tractate: m[3]!, daf: m[1] == 'bav' ? int.tryParse(m[4]!) : null);
 }

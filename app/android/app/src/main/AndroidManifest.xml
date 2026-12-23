@@ -49,6 +49,30 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
             </intent-filter>
+            <!-- OpenScroll's own links (lib/core/app_links.dart). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="openscroll"/>
+            </intent-filter>
+            <!-- The web reader's address, verified against
+                 https://openscroll.ink/.well-known/assetlinks.json. The rest
+                 of the site stays the browser's. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="openscroll.ink"/>
+                <data android:path="/app"/>
+                <data android:pathPrefix="/app/"/>
+            </intent-filter>
+            <!-- Links go through MainActivity's own channel, checked; not from
+                 the engine straight to the router. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <!-- A long press on the icon, and what an assistant can open. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
         </activity>
         <!-- Daily reminders (flutter_local_notifications). -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
@@ -74,6 +98,27 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget_medium"/>
         </receiver>
+        <receiver android:name=".ContinueWidget" android:exported="false" android:label="@string/shortcut_continue">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/continue_widget"/>
+        </receiver>
+        <receiver android:name=".MarkLearnedReceiver" android:exported="false"/>
+        <!-- The day's learning as functions an assistant can call, on Android 16
+             and up (LearningFunctions.kt). Only the system can bind it. -->
+        <service
+            android:name=".LearningFunctionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            tools:targetApi="36">
+            <property android:name="android.app.appfunctions.schema" android:value="app_functions_schema.xsd"/>
+            <property android:name="android.app.appfunctions.v2" android:value="learning_functions.xml"/>
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService"/>
+            </intent-filter>
+        </service>
+        <property android:name="android.app.appfunctions.app_metadata" android:resource="@xml/app_metadata"/>
         <receiver android:name="es.antonborri.home_widget.HomeWidgetScheduledUpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

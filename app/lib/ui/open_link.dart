@@ -42,6 +42,23 @@ Future<void> openArtScrollLink(
     });
     return;
   }
+  await openTarget(target, session: session, settings: settings, library: library, router: router, messenger: messenger, t: t);
+}
+
+/// Opens the place a link names, finding first which volume holds it when
+/// the link does not say.
+Future<void> openTarget(
+  LinkTarget target, {
+  required Session session,
+  required Settings settings,
+  required LibraryState library,
+  required GoRouter router,
+  required ScaffoldMessengerState? messenger,
+  required S t,
+}) async {
+  void say(String message) => messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 4)), snackBarAnimationStyle: einkSnack);
 
   final known = target.sku != null && session.catalog.volumeBySku(target.sku!) != null;
   if (known && target.file == null) {
@@ -62,7 +79,16 @@ Future<void> openArtScrollLink(
   router.push(place.route);
 }
 
-const _editionLangs = {'eng': 'english', 'heb': 'hebrew', 'vil': 'vilna'};
+/// Where the free edition has [book], for an account that does not: at the
+/// page [file] is, for a daf; else at its start. Null when it has it not.
+Place? freeInstead(Catalog catalog, CatalogBook book, String? file) {
+  final free = catalog.sibling(book, freeLang);
+  if (free == null || !catalog.books.contains(free)) return null;
+  final daf = file == null ? null : RegExp(r'^tal-bav-(?:eng|heb)-([a-z_]+)-(\d{3}[ab])').firstMatch(file);
+  return Place(sku: free.volumes.first.sku, file: daf == null ? '' : 'tal-bav-sef-${daf[1]}-${daf[2]}.xml', cat: book.category);
+}
+
+const _editionLangs = {'eng': 'english', 'heb': 'hebrew', 'vil': 'vilna', 'sef': freeLang};
 
 /// A Talmud page the link named without its volume (every `/page/` link):
 /// the tractate and daf are in the file's name, the catalog says which
@@ -91,7 +117,7 @@ Future<Place?> _findTalmudPage(LinkTarget target, Session session, Settings sett
   // refuses is passed over, as daily learning does (ui/learning.dart).
   final langs = catalog.languagesIn(categoryId);
   final preferred = target.ids.isEmpty ? settings.langFor(categoryId, langs, catalog.ownedLangs(categoryId, library.access)) : null;
-  final order = only?.toSet() ?? <String>{?preferred, named, 'hebrew', 'english', 'vilna'};
+  final order = only?.toSet() ?? <String>{?preferred, named, 'hebrew', 'english', if (langs.contains(freeLang)) freeLang, 'vilna'};
 
   Place? likely;
   var unseen = false;

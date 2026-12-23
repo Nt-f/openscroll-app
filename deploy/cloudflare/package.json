@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "web": "cd ../../app && flutter build web --wasm --release --no-web-resources-cdn --base-href /app/ --pwa-strategy=none",
-    "assets": "rm -rf public && mkdir -p public && cp -r ../../app/build/web public/app && cp static/landing/* public/ && cp public/service-worker.js public/flutter_service_worker.js && cp static/_headers public/_headers && node scripts/sw.mjs public/app",
+    "assets": "rm -rf public && mkdir -p public && cp -r ../../app/build/web public/app && cp -r static/landing/. public/ && cp public/service-worker.js public/flutter_service_worker.js && cp static/_headers public/_headers && node scripts/sw.mjs public/app",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts",

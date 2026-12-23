@@ -8,6 +8,7 @@ import 'package:hive_ce/hive.dart';
 import '../render/tzuras_hadaf.dart' show isVilnaFile;
 import 'api.dart';
 import 'entry_codec.dart';
+import 'free_texts.dart' show FreeTextUnavailable;
 import 'updates.dart';
 import 'workers.dart';
 
@@ -534,6 +535,9 @@ class ContentStore {
     } on ArtScrollApiError {
       rethrow;
     } on BlankContentError {
+      rethrow;
+    } on FreeTextUnavailable {
+      // Sefaria's trouble says nothing of ArtScroll, or of being online.
       rethrow;
     } on FormatException {
       // The server answered, without the file (one it does not have): the
@@ -1092,6 +1096,10 @@ class ContentStore {
       ..filesTotal = present.length + queue.length
       ..filesDone = present.length;
     report();
+
+    // Those of the free edition whole, in one request each. Should that fail,
+    // its pages are asked for one by one, and say what is wrong.
+    if (queue.isNotEmpty) await api.prepare(filesBySku.keys).catchError((Object _) {});
 
     final failed = <String>[];
     // Files an update replaced: the search index built from them is stale.

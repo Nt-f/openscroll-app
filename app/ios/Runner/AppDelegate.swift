@@ -32,6 +32,12 @@ import UserNotifications
         }
       }
     }
+    // Links that open the app (lib/state/launch_inbox.dart).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OpenScrollLinks") {
+      LinkInbox.shared.attach(registrar.messenger())
+    }
+    // Siri learns today's programmes by name.
+    if #available(iOS 16.4, *) { OpenScrollShortcuts.updateAppShortcutParameters() }
     // Menu bar commands to Dart (lib/state/menu_commands.dart).
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OpenScrollMenu") {
       menuChannel = FlutterMethodChannel(name: "openscroll/menu", binaryMessenger: registrar.messenger())

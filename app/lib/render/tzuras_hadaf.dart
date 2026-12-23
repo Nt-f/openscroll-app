@@ -338,10 +338,12 @@ bool isVilnaFile(String filename) => RegExp(r'^tal-(bav|yer)-vil-').hasMatch(fil
   // Bavli and Yerushalmi alike: each amud has unlisted `tal-{bav,yer}-vil-*`
   // companions beside its `eng`/`heb` file.
   // A Vilna file itself (the free edition lists them) is its own companion.
-  final m = RegExp(r'^tal-(bav|yer)-(?:eng|heb|vil)-([a-z_]+(?:-[a-z_]+)*)-(\d+[ab])\.xml$').firstMatch(filename);
+  final m = RegExp(r'^tal-(bav|yer)-(eng|heb|vil|sef)-([a-z_]+(?:-[a-z_]+)*)-(\d+[ab])\.xml$').firstMatch(filename);
   if (m == null) return null;
-  final stem = 'tal-${m[1]}-vil-${m[2]}-${m[3]}';
-  return (pdf: '$stem.pdf', xml: '$stem.xml', translation: 'tal-${m[1]}-eng-${m[2]}-${m[3]}.xml');
+  final stem = 'tal-${m[1]}-vil-${m[3]}-${m[4]}';
+  // The free edition's page is read with its own text beside it.
+  final text = m[2] == 'sef' ? 'sef' : 'eng';
+  return (pdf: '$stem.pdf', xml: '$stem.xml', translation: 'tal-${m[1]}-$text-${m[3]}-${m[4]}.xml');
 }
 
 /// `[top,right,bottom,left];[…]` → rectangles, skipping any with no width or

@@ -190,6 +190,20 @@ jobs:
             -destination 'generic/platform=${{ matrix.target == 'ios' && 'iOS' || 'macOS' }}' -archivePath "$ARCHIVE" \
             -clonedSourcePackagesDirPath build/spm \
             DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} "${signing[@]}"
+      # What an app may do (the group it shares with its widgets, the links it
+      # opens) is written in its signature, and the export below keeps what it
+      # finds there: an unsigned archive would be uploaded without them, and
+      # the widgets would be empty. So iOS is signed here ad hoc, inside out.
+      - name: Entitlements
+        if: matrix.target == 'ios'
+        run: |
+          app="$ARCHIVE/Products/Applications/Runner.app"
+          widgets="$app/PlugIns/OpenScrollWidgets.appex"
+          find "$app/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 | xargs -0 -n1 codesign --force --sign -
+          codesign --force --sign - --entitlements ios/OpenScrollWidgets/OpenScrollWidgets.entitlements "$widgets"
+          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements "$app"
+          codesign -d --entitlements - "$app" 2>&1 | grep -q group.ink.openscroll
+          codesign -d --entitlements - "$widgets" 2>&1 | grep -q group.ink.openscroll
       - name: Sign and upload
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST

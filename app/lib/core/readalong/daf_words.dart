@@ -77,7 +77,10 @@ const _mostRead = 6;
 /// elucidation (empty when that is not to be had). Every printed word that
 /// is read is in the answer, once, in order; one with no counterpart is read
 /// from its letters alone.
-List<DafReading> pairDafWords(List<String> printed, List<ReadWord> pointed) {
+///
+/// A whole amud can be paired at once with [slack]: how far, in words, the
+/// two may drift from keeping pace with each other.
+List<DafReading> pairDafWords(List<String> printed, List<ReadWord> pointed, {int? slack}) {
   // What is in parentheses is a reference or a crossed-out reading: not said.
   final said = <int>[];
   var depth = 0;
@@ -97,7 +100,8 @@ List<DafReading> pairDafWords(List<String> printed, List<ReadWord> pointed) {
   final from = [for (var i = 0; i <= n; i++) List<(int, int)>.filled(m + 1, (0, 0))];
   cost[0][0] = 0;
   for (var i = 0; i <= n; i++) {
-    for (var j = 0; j <= m; j++) {
+    final pace = n == 0 ? 0 : i * m ~/ n;
+    for (var j = slack == null ? 0 : math.max(0, pace - slack); j <= (slack == null ? m : math.min(m, pace + slack)); j++) {
       final here = cost[i][j];
       if (here == double.infinity) continue;
       void step(int di, int dj, double c) {
@@ -139,6 +143,8 @@ List<DafReading> pairDafWords(List<String> printed, List<ReadWord> pointed) {
   }
 
   final out = <DafReading>[];
+  // Drifted further apart than was allowed for: nothing can be said.
+  if (cost[n][m] == double.infinity) return [for (final i in said) DafReading([i], _plain(printed[i]))];
   var i = n, j = m;
   while (i > 0 || j > 0) {
     final (di, dj) = from[i][j];
@@ -180,6 +186,65 @@ List<ReadWord> _plain(String word) {
     if (_writtenOut[letters.substring(1)] case final whole?) return readWords('${letters[0]}$whole');
   }
   return own;
+}
+
+/// [layout] with its phrases put together line by line as [lines] has them:
+/// for the free edition, whose text no one has linked to the printed page's
+/// phrases as the publisher has the elucidation's.
+///
+/// [lines] are the text's own phrases in order, by id. The two are the same
+/// Gemara, so the amud is paired word by word from end to end, and each
+/// printed phrase goes with the line most of its words are in. A phrase then
+/// lights, and is translated, a line at a time.
+DafLayout dafByLines(DafLayout layout, Map<String, PhrasePair> lines) {
+  final ids = <String>[], pointed = <ReadWord>[], lineOf = <int>[];
+  for (final MapEntry(key: id, value: pair) in lines.entries) {
+    for (final w in readWords(_original(pair) ?? '')) {
+      pointed.add(w);
+      lineOf.add(ids.length);
+    }
+    ids.add(id);
+  }
+  if (pointed.isEmpty) return layout;
+  final at = {for (final (i, w) in pointed.indexed) w: i};
+  final printed = <String>[], phraseOf = <int>[];
+  for (final (i, p) in layout.phrases.indexed) {
+    for (final id in p.words) {
+      printed.add(layout.words[id]?.text ?? '');
+      phraseOf.add(i);
+    }
+  }
+  final votes = [for (final _ in layout.phrases) <int, int>{}];
+  for (final r in pairDafWords(printed, pointed, slack: 90)) {
+    final line = r.read.isEmpty ? null : at[r.read.first];
+    if (line == null) continue;
+    for (final i in r.printed) {
+      votes[phraseOf[i]].update(lineOf[line], (n) => n + 1, ifAbsent: () => 1);
+    }
+  }
+  // Never back to an earlier line; a phrase none of whose words were found
+  // stays with the one before it.
+  final groups = <int, List<PagePhrase>>{};
+  var line = 0;
+  for (final (i, p) in layout.phrases.indexed) {
+    final best = votes[i].entries.fold<MapEntry<int, int>?>(null, (a, b) => a == null || b.value > a.value ? b : a);
+    if (best != null && best.key > line) line = best.key;
+    (groups[line] ??= []).add(p);
+  }
+  final phrases = [
+    for (final MapEntry(key: line, value: group) in groups.entries)
+      PagePhrase(
+        group.first.id,
+        ids[line],
+        [for (final p in group) ...p.rects],
+        {for (final p in group) ...p.comments}.toList(),
+        {for (final p in group) ...p.notes}.toList(),
+        [for (final p in group) ...p.words],
+        group.map((p) => p.text).join(' '),
+      ),
+  ];
+  final group = {for (final g in groups.values) for (final p in g) p.id: g.first.id};
+  return DafLayout(phrases, layout.comments, {for (final e in layout.citedBy.entries) e.key: {for (final id in e.value) group[id] ?? id}.toList()}, layout.notes, layout.words);
 }
 
 /// One word as the reader of a traditional page says it, and where it is

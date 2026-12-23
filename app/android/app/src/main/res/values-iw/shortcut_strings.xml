@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The icon's shortcuts and the Continue widget's name in the picker. -->
+    <string name="shortcut_today">היום</string>
+    <string name="shortcut_continue">המשך קריאה</string>
+    <string name="shortcut_search">חיפוש</string>
+    <string name="shortcut_saved">שמורים</string>
+    <string name="continue_widget_description">המקום האחרון שקראת.</string>
+</resources>

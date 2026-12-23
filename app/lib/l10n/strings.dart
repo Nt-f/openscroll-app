@@ -163,6 +163,7 @@ abstract class S {
   String get contentsCaps;
   String get notInLibrary;
   String get notInLibraryMessage;
+  String get readFreeEdition;
   String get contentsFailed;
   String get goToDaf;
   String noDaf(String daf);
@@ -941,6 +942,8 @@ class SEn extends S {
   @override
   String get notInLibraryMessage => 'This edition is not on the ArtScroll account linked to this device. Switch to an edition you have, or link your account.';
   @override
+  String get readFreeEdition => 'Read the free edition';
+  @override
   String get contentsFailed => 'The contents could not be loaded.';
   @override
   String get goToDaf => 'Go to daf…';
@@ -1274,9 +1277,9 @@ class SEn extends S {
   @override
   String marginNotes(int n) => 'Margin notes · $n';
   @override
-  String get sefariaPreviews => 'Sefaria previews';
+  String get sefariaPreviews => 'Texts from Sefaria';
   @override
-  String get sefariaHelp => 'Fetches cited text from sefaria.org';
+  String get sefariaHelp => 'Fetches cited texts, and the free edition of the library (Steinsaltz and others), from sefaria.org. Off, the free edition is not shown.';
   @override
   String get celebrateDay => 'Celebrate the day’s learning';
   @override
@@ -2117,6 +2120,7 @@ class SHe extends S {
         'french' => 'צרפתית',
         'yiddish' => 'יידיש',
         'vilna' => 'וילנא',
+        'free' => 'חופשי',
         _ => languageName(lang),
       };
   @override
@@ -2267,6 +2271,8 @@ class SHe extends S {
   String get notInLibrary => 'לא בספרייה שלכם';
   @override
   String get notInLibraryMessage => 'מהדורה זו אינה בחשבון ArtScroll המקושר למכשיר הזה. עברו למהדורה שיש לכם, או קשרו את החשבון.';
+  @override
+  String get readFreeEdition => 'קריאה במהדורה החופשית';
   @override
   String get contentsFailed => 'לא ניתן היה לטעון את תוכן העניינים.';
   @override
@@ -2601,9 +2607,9 @@ class SHe extends S {
   @override
   String marginNotes(int n) => 'בשולי הדף · $n';
   @override
-  String get sefariaPreviews => 'תצוגה מקדימה מספריא';
+  String get sefariaPreviews => 'טקסטים מספריא';
   @override
-  String get sefariaHelp => 'מביא את הטקסט המצוטט מ-sefaria.org';
+  String get sefariaHelp => 'מביא מ-sefaria.org טקסטים מצוטטים ואת המהדורה החופשית של הספרייה (שטיינזלץ ועוד). כשזה כבוי, המהדורה החופשית אינה מוצגת.';
   @override
   String get celebrateDay => 'חגיגה בסיום הלימוד היומי';
   @override
@@ -3441,6 +3447,7 @@ class SYi extends S {
         'french' => 'פראנצויזיש',
         'yiddish' => 'אידיש',
         'vilna' => 'ווילנא',
+        'free' => 'פריי',
         _ => languageName(lang),
       };
   @override
@@ -3591,6 +3598,8 @@ class SYi extends S {
   String get notInLibrary => 'נישט אין אייער ביבליאָטעק';
   @override
   String get notInLibraryMessage => 'די אויסגאבע איז נישט אויף דער ArtScroll קאנטע וואס איז פארבונדן מיט דעם מכשיר. גייט איבער צו אן אויסגאבע וואס איר האט, אדער פארבינדט אייער קאנטע.';
+  @override
+  String get readFreeEdition => 'לייענען די פרייע אויסגאבע';
   @override
   String get contentsFailed => 'מ׳האט נישט געקענט ארויפברענגען דעם תוכן העניינים.';
   @override
@@ -3925,9 +3934,9 @@ class SYi extends S {
   @override
   String marginNotes(int n) => 'אויפֿן ראַנד פֿון בלאַט · $n';
   @override
-  String get sefariaPreviews => 'פארקוק פון ספריא';
+  String get sefariaPreviews => 'טעקסטן פון ספריא';
   @override
-  String get sefariaHelp => 'ברענגט דעם ציטירטן טעקסט פון sefaria.org';
+  String get sefariaHelp => 'ברענגט פון sefaria.org ציטירטע טעקסטן און די פרייע אויסגאבע פון די ביבליאטעק (שטיינזאלץ און אנדערע). אויסגעלאשן, ווייזט מען נישט די פרייע אויסגאבע.';
   @override
   String get celebrateDay => 'פייערן דאס טאג׳ס לערנען';
   @override

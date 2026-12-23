@@ -263,13 +263,17 @@ int? dafOf(TocEntry entry) {
 
 /// The editions of a shelf to try for a reading, best first: [first] (the
 /// one the shelf shows), then the others the account is known to open
-/// ([owned]), then the rest. A shelf with no editions is tried once, as is.
+/// ([owned]), then the rest; and only when none of ArtScroll's with a text to
+/// it will open, the free edition, before the Vilna edition's bare pages. A
+/// shelf with no editions is tried once, as is.
 List<String?> editionOrder(List<String> langs, String? first, Set<String> owned) {
   final seen = <String?>{};
   return [
     for (final l in <String?>[
       ?first,
-      for (final o in langs) if (owned.contains(o)) o,
+      for (final o in langs) if (owned.contains(o) && o != freeLang && o != 'vilna') o,
+      for (final l in langs) if (l != freeLang && l != 'vilna') l,
+      if (langs.contains(freeLang)) freeLang,
       ...langs,
       if (langs.isEmpty) null,
     ])

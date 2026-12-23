@@ -1,3 +1,5 @@
+import 'api.dart' show ArtScrollApi;
+import 'free_texts.dart' show FreeTexts;
 import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -254,12 +256,17 @@ String languageName(String lang) => switch (lang) {
       'hebrew' => 'Hebrew',
       'french' => 'French',
       'yiddish' => 'Yiddish',
+      freeLang => 'Free',
       _ => lang.isEmpty ? lang : lang[0].toUpperCase() + lang.substring(1),
     };
 
+/// The free edition's `lang`, and its volumes' (core/free_texts.dart).
+const freeLang = 'free';
+bool isFreeSku(String sku) => sku.startsWith('SEF-');
+
 class Catalog {
-  Catalog(this.books) {
-    for (final book in books) {
+  Catalog(this._all) {
+    for (final book in _all) {
       for (final volume in book.volumes) {
         _bySku[volume.sku] = (book, volume);
       }
@@ -269,10 +276,26 @@ class Catalog {
   static Future<Catalog> load() async {
     final raw = await rootBundle.loadString('assets/data/books.json');
     final json = jsonDecode(raw) as Map<String, dynamic>;
-    return Catalog((json['books'] as List).map((b) => CatalogBook.fromJson(b as Map<String, dynamic>)).toList());
+    final free = ArtScrollApi.free = FreeTexts.parse(await rootBundle.loadString('assets/data/free_books.json'));
+    return Catalog([
+      for (final b in json['books'] as List) CatalogBook.fromJson(b as Map<String, dynamic>),
+      for (final b in free.books) b.onShelf,
+    ]);
   }
 
-  final List<CatalogBook> books;
+  final List<CatalogBook> _all;
+  late List<CatalogBook> _shown = _all;
+
+  /// Every book on the shelves.
+  List<CatalogBook> get books => _shown;
+
+  /// Whether the free edition is on them (Settings.fetchSefaria: it is read
+  /// from Sefaria). Its books are still known by sku, for places kept in them.
+  set showFree(bool show) => _shown = show ? _all : [for (final b in _all) if (b.lang != freeLang) b];
+
+  /// Every book but the free edition's: what an account can hold.
+  List<CatalogBook> get licensed => [for (final b in _all) if (b.lang != freeLang) b];
+
   final Map<String, (CatalogBook, CatalogVolume)> _bySku = {};
 
   List<CatalogBook> _inCategoryRaw(String categoryId, [String? lang]) =>
@@ -306,10 +329,11 @@ class Catalog {
   CatalogBook? bookBySku(String sku) => _bySku[sku]?.$1;
 
   /// The editions of a shelf this account is known to open, given what the
-  /// store has served or refused ([access], by sku).
+  /// store has served or refused ([access], by sku). The free edition is
+  /// everyone's.
   Set<String> ownedLangs(String categoryId, Map<String, bool> access) => {
         for (final b in books)
-          if (b.category == categoryId && b.volumes.any((v) => access[v.sku] == true)) b.lang,
+          if (b.category == categoryId && (b.lang == freeLang || b.volumes.any((v) => access[v.sku] == true))) b.lang,
       };
 
   /// The same book in another edition: same shelf, same title.

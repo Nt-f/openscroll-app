@@ -161,7 +161,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       ],
       if (all.isNotEmpty) ...[
         const SizedBox(height: 12),
-        Align(alignment: AlignmentDirectional.centerStart, child: DownloadAllButton.everything(books: session.catalog.books)),
+        Align(alignment: AlignmentDirectional.centerStart, child: DownloadAllButton.everything(books: session.catalog.licensed)),
       ],
       if (jobs.isNotEmpty || downloads.checking != null) ...[
         SectionHeading(
@@ -183,7 +183,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             runSpacing: 10,
             children: [
               FilledButton.tonal(onPressed: () => context.go('/library'), child: Text(context.t.browseLibrary)),
-              DownloadAllButton.everything(books: session.catalog.books),
+              DownloadAllButton.everything(books: session.catalog.licensed),
             ],
           ),
         ),

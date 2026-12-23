@@ -172,6 +172,7 @@ class ReaderController extends ChangeNotifier {
   bool landing = true;
 
   final String? _requestedFile;
+  String? get requestedFile => _requestedFile;
   final String? _requestedAnchor;
 
   // Position

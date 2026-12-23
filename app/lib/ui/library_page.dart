@@ -21,14 +21,17 @@ import 'widgets/common.dart';
 import '../l10n/strings.dart';
 
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key});
+  const LibraryPage({super.key, this.query});
+
+  /// What to search for on opening (a link's: core/app_links.dart).
+  final String? query;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
 
 class _LibraryPageState extends State<LibraryPage> {
-  final _query = TextEditingController();
+  late final _query = TextEditingController(text: widget.query);
   final _focus = FocusNode();
 
   /// An ArtScroll link found on the clipboard when the search was focused,
@@ -40,6 +43,12 @@ class _LibraryPageState extends State<LibraryPage> {
     super.initState();
     _focus.addListener(_offerClipboard);
     WidgetsBinding.instance.addPostFrameCallback((_) => _probeEditions());
+  }
+
+  @override
+  void didUpdateWidget(LibraryPage old) {
+    super.didUpdateWidget(old);
+    if (widget.query != old.query && widget.query != null) _query.text = widget.query!;
   }
 
   /// Learns, quietly, which editions of each shelf this account can open,
@@ -195,7 +204,7 @@ class _LibraryPageState extends State<LibraryPage> {
               onPressed: () => _openLink(linkText),
             ),
           );
-    final everything = DownloadAllButton.everything(books: catalog.books, compact: true);
+    final everything = DownloadAllButton.everything(books: catalog.licensed, compact: true);
     final onDevice = ActionChip(
       avatar: Icon(Icons.download_done, size: 16, color: paper.muted),
       label: Text(context.t.onThisDevice),

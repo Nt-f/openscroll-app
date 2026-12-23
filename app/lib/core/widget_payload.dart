@@ -16,14 +16,17 @@ import 'schedules.dart' show dayKey;
 
 /// One reading on the widget.
 class WidgetItem {
-  const WidgetItem({required this.name, required this.reference, required this.done, required this.link});
+  const WidgetItem({required this.name, required this.reference, required this.done, required this.link, this.calendar = ''});
   final String name, reference;
   final bool done;
+
+  /// Which learning it is, for a tick made on the widget (see [WidgetTick]).
+  final String calendar;
 
   /// What tapping the row opens (core/reminders.dart: learnLink).
   final String link;
 
-  Map<String, Object> toJson() => {'name': name, 'ref': reference, 'done': done, 'link': link};
+  Map<String, Object> toJson() => {'name': name, 'ref': reference, 'done': done, 'link': link, if (calendar.isNotEmpty) 'cal': calendar};
 }
 
 /// One day of the widget.
@@ -52,7 +55,15 @@ class WidgetWords {
     required this.nothingScheduled,
     required this.reviews,
     required this.openApp,
+    this.markLearned = '',
+    this.continueReading = '',
   });
+
+  /// What the tick's button does, for a screen reader.
+  final String markLearned;
+
+  /// "Continue": over the place last read.
+  final String continueReading;
 
   /// "Daily learning".
   final String heading;
@@ -71,14 +82,22 @@ class WidgetWords {
 }
 
 /// The payload's format; the widget ignores one it does not know.
+///
+/// What has been added since the first (`cal`, `counts`, `allDone`,
+/// `continue`) is extra to it: a payload saved by an earlier version still
+/// shows, until the app is next opened.
 const widgetPayloadVersion = 1;
 
 /// The payload for [days], as the JSON the widget reads.
-Map<String, Object?> buildWidgetPayload({required List<WidgetDay> days, required WidgetWords words, required bool rtl}) => {
+Map<String, Object?> buildWidgetPayload({required List<WidgetDay> days, required WidgetWords words, required bool rtl, WidgetPlace? place}) => {
       'v': widgetPayloadVersion,
       'rtl': rtl,
       'heading': words.heading,
       'openApp': words.openApp,
+      'allDone': words.allLearned,
+      'markLearned': words.markLearned,
+      'continueWord': words.continueReading,
+      'continue': ?place?.toJson(),
       'days': {
         for (final d in days)
           dayKey(d.day): {
@@ -86,6 +105,9 @@ Map<String, Object?> buildWidgetPayload({required List<WidgetDay> days, required
             'civil': d.civil,
             'done': d.items.where((i) => i.done).length,
             'total': d.items.length,
+            // The count for every number learned, so a tick made on the widget
+            // can say the new one in the interface's words.
+            'counts': [for (var n = 0; n <= d.items.length; n++) if (d.items.isNotEmpty) '$n${words.learnedOf(d.items.length)}'],
             'count': d.items.isEmpty ? '' : '${d.items.where((i) => i.done).length}${words.learnedOf(d.items.length)}',
             // The small widget's one line: the first reading still to learn,
             // or, all done, a word saying so.
@@ -99,5 +121,44 @@ Map<String, Object?> buildWidgetPayload({required List<WidgetDay> days, required
           },
       },
     };
+
+/// The place last read, for the Continue widget and the shortcut to it.
+class WidgetPlace {
+  const WidgetPlace({required this.title, required this.book, required this.link});
+  final String title, book, link;
+  Map<String, Object> toJson() => {'title': title, 'book': book, 'link': link};
+}
+
+/// A tick made outside the app: on a widget, by Siri or by an assistant. The
+/// native side writes them down in order and shows them at once; the app
+/// takes them into the learning log when it next runs (state/today_feed.dart).
+class WidgetTick {
+  const WidgetTick({required this.id, required this.calendar, required this.day, required this.done});
+
+  /// Rises with each tick: the app keeps the last it has taken, and neither
+  /// side ever rewrites what the other wrote.
+  final int id;
+  final String calendar;
+  final DateTime day;
+  final bool done;
+
+  /// The ticks in [json] after [taken], in order. One that cannot be read is
+  /// passed over.
+  static List<WidgetTick> parse(String? json, {int taken = 0}) {
+    if (json == null || json.isEmpty) return const [];
+    try {
+      final out = <WidgetTick>[];
+      for (final t in jsonDecode(json) as List) {
+        if (t is! Map) continue;
+        final id = (t['id'] as num?)?.toInt(), cal = t['cal'], day = DateTime.tryParse('${t['day']}');
+        if (id == null || id <= taken || cal is! String || cal.isEmpty || day == null) continue;
+        out.add(WidgetTick(id: id, calendar: cal, day: DateTime(day.year, day.month, day.day), done: t['done'] == true));
+      }
+      return out..sort((a, b) => a.id.compareTo(b.id));
+    } catch (_) {
+      return const [];
+    }
+  }
+}
 
 String encodeWidgetPayload(Map<String, Object?> payload) => jsonEncode(payload);

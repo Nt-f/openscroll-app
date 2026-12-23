@@ -332,6 +332,9 @@ class SyncStore extends ChangeNotifier {
   Future<void> _push(BnhApi api, PageInfoResolver? resolve) async {
     String? refused;
     for (final r in _records.values.where((r) => r.dirty).toList()) {
+      // A place in the free edition is this device's alone: ArtScroll has no
+      // such volume.
+      if (isFreeSku(r.sku)) continue;
       // Made and unmade here before the server ever saw it: nothing to send.
       if (!r.active && !r.serverKnown) {
         _records.remove(r.id);

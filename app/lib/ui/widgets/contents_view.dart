@@ -350,13 +350,23 @@ class _ContentsViewState extends State<ContentsView> {
                 style: TextStyle(color: paper.muted, height: 1.4),
               ),
               const SizedBox(height: 16),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: () => GoRouter.of(context).push('/settings'),
-                  icon: const Icon(Icons.person_outline),
-                  label: Text(context.t.account),
-                ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (widget.book case final book?)
+                    if (context.read<Session>().catalog.sibling(book, freeLang) case final free?)
+                      FilledButton.icon(
+                        onPressed: () => GoRouter.of(context).pushReplacement(free.path),
+                        icon: const Icon(Icons.menu_book_outlined),
+                        label: Text(context.t.readFreeEdition),
+                      ),
+                  OutlinedButton.icon(
+                    onPressed: () => GoRouter.of(context).push('/settings'),
+                    icon: const Icon(Icons.person_outline),
+                    label: Text(context.t.account),
+                  ),
+                ],
               ),
             ],
           );

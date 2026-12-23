@@ -12,6 +12,7 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/bnh.dart';
+import '../../core/free_texts.dart' show isFreeFile;
 import '../../core/readalong/daf_words.dart';
 import '../../core/workers.dart';
 import '../../eink/eink.dart';
@@ -289,6 +290,8 @@ _DafText _readDaf(({Uint8List map, Uint8List? text, String name}) job) {
   // The page names the English edition's phrases; the Hebrew's are numbered
   // the same.
   String english(String id) => id.replaceFirst('-heb-', '-eng-');
+  // The free edition's lines are nobody's phrases but its own.
+  if (isFreeFile(job.name)) return (layout: dafByLines(layout, doc.pairs), pairs: doc.pairs, types: const {});
   return (
     layout: layout,
     pairs: {for (final e in doc.pairs.entries) english(e.key): e.value},
@@ -769,7 +772,7 @@ class _DafPageViewState extends State<DafPageView> {
         if (_disposed) throw StateError('closed');
         final companions = tzurasHadafCompanions(widget.file)!;
         final (pdf, map, text) = await (session.file(companions.pdf), session.file(companions.xml), _elucidation(session, companions.translation)).wait;
-        final read = await Workers.run(_readDaf, (map: map, text: text, name: companions.translation), weight: 1 << 20, urgent: true);
+        final read = await Workers.run(_readDaf, (map: map, text: text?.$2, name: text?.$1 ?? companions.translation), weight: 1 << 20, urgent: true);
         data = _DafData(pdf, read.layout, read.pairs, read.types);
         _remember(widget.file, data);
       } finally {
@@ -788,16 +791,20 @@ class _DafPageViewState extends State<DafPageView> {
   /// Refused by the account this launch: not asked for again at every daf.
   static final _refused = <String>{};
 
-  /// The elucidation the page's phrases are linked to: the English edition's,
-  /// or, for an account without it, the Hebrew's. It is extra: the free Vilna
-  /// edition reads without either, so a page is never kept from opening.
-  static Future<Uint8List?> _elucidation(Session session, String english) async {
-    for (final name in [english, english.replaceFirst('-eng-', '-heb-')]) {
+  /// The elucidation the page's phrases are linked to, and its file's name:
+  /// the English edition's, or, for an account without it, the Hebrew's, or
+  /// for one with neither the free edition's Steinsaltz. It is extra: the
+  /// Vilna edition reads without any, so a page is never kept from opening.
+  static Future<(String, Uint8List)?> _elucidation(Session session, String own) async {
+    final names = isFreeFile(own)
+        ? [own]
+        : [own, own.replaceFirst('-eng-', '-heb-'), if (own.startsWith('tal-bav-') && session.settings.fetchSefaria) own.replaceFirst('-eng-', '-sef-')];
+    for (final name in names) {
       // Another account may be linked meanwhile.
       final key = '${session.linked} $name';
       if (_refused.contains(key)) continue;
       try {
-        return await session.file(name);
+        return (name, await session.file(name));
       } catch (e) {
         if (LibraryState.isRefusal(e)) _refused.add(key);
       }
