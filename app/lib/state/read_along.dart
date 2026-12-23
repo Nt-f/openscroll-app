@@ -100,8 +100,8 @@ class ReadAlong extends ChangeNotifier {
 
   // ── The Neural Engine ──
 
-  /// It has been asked for on this device (it is then loaded at every start).
-  bool aneWanted = false;
+  /// Used unless turned off on this device (it is then loaded at every start).
+  bool aneWanted = true;
 
   /// It is being loaded or tested.
   bool aneBusy = false;
@@ -153,6 +153,12 @@ class ReadAlong extends ChangeNotifier {
     AneChain? chain;
     try {
       await _letAneGo();
+      final standing = await AneStanding.read();
+      if (!standing.worthIt(DateTime.now())) {
+        say('Neural Engine: not tried, it did not work here before'
+            '${standing.stages.isEmpty ? '' : ' (${standing.stages.entries.map((e) => '${e.key}: ${e.value}').join(', ')})'}');
+        return;
+      }
       var tenth = 0;
       final dir = await ensureAneFiles(progress: (d, t) {
         if (t > 0 && 10 * d ~/ t > tenth) {
@@ -160,7 +166,6 @@ class ReadAlong extends ChangeNotifier {
           say('Neural Engine model: ${tenth * 10}% downloaded');
         }
       });
-      final standing = await AneStanding.read();
       chain = await AneLoader.load(dir, standing, say);
       if (chain == null || !aneWanted) return;
       final (check, stageMs) = await _check(CoreMlAcousticModel(m.id)..ane = chain, 0, clip, ref);
@@ -168,6 +173,8 @@ class ReadAlong extends ChangeNotifier {
       say('stages: ${where.join(', ')}');
       if (!check.sane) {
         say('Neural Engine: wrong answers, staying on the CPU');
+        standing.stages.updateAll((_, v) => v == 'ane' ? 'wrong answers' : v);
+        await standing.save();
         return;
       }
       // it must keep up with a step of the tracker's
@@ -224,7 +231,7 @@ class ReadAlong extends ChangeNotifier {
 
   /// Downloads (once), compiles (once) and loads the model on the CPU, checks
   /// it against the reference and times it. One at a time: a second call
-  /// waits for the first. The Neural Engine, if asked for, follows behind.
+  /// waits for the first. The Neural Engine, unless turned off, follows behind.
   Future<bool> prepare() {
     _startWatch();
     if (_model != null) return Future.value(true);

@@ -191,7 +191,7 @@ abstract class S {
   String get readAlongCopyReport;
   String get readAlongShareRecording;
   String get readAlongUseCpu;
-  String get readAlongTryAne;
+  String get readAlongUseAne;
   String get textAndView;
 
   /// The free Vilna edition has the printed page and nothing else.
@@ -985,7 +985,7 @@ class SEn extends S {
   @override
   String get readAlongUseCpu => 'Use the CPU';
   @override
-  String get readAlongTryAne => 'Try the Neural Engine';
+  String get readAlongUseAne => 'Use the Neural Engine';
   @override
   String get textAndView => 'Text & view';
   @override
@@ -2295,7 +2295,7 @@ class SHe extends S {
   @override
   String get readAlongUseCpu => 'להשתמש במעבד';
   @override
-  String get readAlongTryAne => 'לנסות את מנוע הנוירונים';
+  String get readAlongUseAne => 'להשתמש במנוע הנוירונים';
   @override
   String get textAndView => 'טקסט ותצוגה';
   @override
@@ -3602,7 +3602,7 @@ class SYi extends S {
   @override
   String get readAlongUseCpu => 'ניצן דעם CPU';
   @override
-  String get readAlongTryAne => 'פרובירן דעם נייראן־מאטאר';
+  String get readAlongUseAne => 'ניצן דעם נייראן־מאטאר';
   @override
   String get textAndView => 'טעקסט און אויסזען';
   @override

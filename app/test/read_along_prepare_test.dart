@@ -1,5 +1,5 @@
 // Read-along's startup against a fake Core ML plugin: always ready on the CPU
-// at once; the Neural Engine, once asked for, taken stage by stage behind it,
+// at once; the Neural Engine, unless turned off, taken stage by stage behind it,
 // never queueing behind a load that hangs.
 import 'dart:async';
 import 'dart:convert';
@@ -92,15 +92,12 @@ void main() {
   List<String> aneLoads(List<String> calls) => [for (final c in calls) if (c.startsWith('load ane ')) c.substring(9)];
   Future<Map<String, String>> standing() async => (await AneStanding.read()).stages;
 
-  test('the CPU unless the Neural Engine is asked for; then it is used at every start', () async {
+  test('the Neural Engine by default, behind the CPU, until turned off', () async {
     final calls = await fakePlugin();
     final e = ReadAlong();
     expect(await e.prepare(), isTrue);
-    await pumpEventQueue();
-    expect(e.units, 'cpu');
-    expect(aneLoads(calls), isEmpty);
-
-    await e.tryAne();
+    expect(e.units, 'cpu', reason: 'ready to listen at once');
+    await e.raiseAne(); // the one the start began
     expect(e.units, 'ane', reason: e.report());
     expect(e.runMs, 20);
     expect(aneLoads(calls), ['control', 'enc1', 'enc0', 'pos', 'front']);
@@ -115,9 +112,14 @@ void main() {
     await again.dropAne();
     expect(again.units, 'cpu');
     calls.clear();
-    expect(await ReadAlong().prepare(), isTrue);
+    final off = ReadAlong();
+    expect(await off.prepare(), isTrue);
     await pumpEventQueue();
+    expect(off.aneBusy, isFalse);
     expect(aneLoads(calls), isEmpty);
+    await off.tryAne();
+    expect(off.units, 'ane');
+    expect((await AneStanding.read()).wanted, isTrue);
   });
 
   test('a stage that hangs goes on the CPU, the others stay, and it is not sent again', () async {
@@ -152,6 +154,21 @@ void main() {
     expect(e.report(), contains('still busy with "enc1"'));
   });
 
+  test('a stage that hung: later starts leave the Neural Engine alone', () async {
+    final calls = await fakePlugin(hangs: {'enc1'});
+    final e = ReadAlong();
+    expect(await e.prepare(), isTrue);
+    await e.raiseAne().timeout(const Duration(seconds: 10));
+    AneLoader.pending = null; // a new process
+    calls.clear();
+    final again = ReadAlong();
+    expect(await again.prepare(), isTrue);
+    await again.raiseAne();
+    expect(again.units, 'cpu');
+    expect(aneLoads(calls), isEmpty);
+    expect(again.report(), contains('not tried'));
+  });
+
   test('a stuck service: only the one-layer model is tried, and nothing held against the stages', () async {
     final calls = await fakePlugin(hangs: {'control'});
     final e = ReadAlong();
@@ -160,15 +177,37 @@ void main() {
     expect(e.units, 'cpu');
     expect(e.report(), contains('Restart the phone'));
     expect(await standing(), isEmpty);
+
+    // the next start lets it be; a day later it is tried again
+    AneLoader.pending = null;
+    await fakePlugin();
+    final again = ReadAlong();
+    expect(await again.prepare(), isTrue);
+    await again.raiseAne();
+    expect(again.units, 'cpu');
+    final s = await AneStanding.read();
+    s.stuckAt = DateTime.now().subtract(const Duration(days: 2));
+    await s.save();
+    await again.raiseAne();
+    expect(again.units, 'ane');
+    expect((await AneStanding.read()).stuckAt, isNull);
   });
 
-  test('the app closed during a load: that stage is not sent again until asked', () async {
-    await AneStanding(wanted: true, stages: {'enc1': 'ane', 'enc0': 'ane', 'pos': 'trying'}).save();
+  test('the app closed during a load: once is forgiven, twice is not until asked', () async {
+    await AneStanding(stages: {'enc1': 'ane', 'enc0': 'trying'}).save();
     final calls = await fakePlugin();
+    final once = ReadAlong();
+    expect(await once.prepare(), isTrue);
+    await once.raiseAne();
+    expect(aneLoads(calls), ['control', 'enc1', 'enc0', 'pos', 'front']);
+    expect(await standing(), {'enc1': 'ane', 'enc0': 'ane', 'pos': 'ane', 'front': 'ane'});
+
+    calls.clear();
+    await AneStanding(stages: {'enc1': 'ane', 'enc0': 'ane', 'pos': 'trying again'}).save();
     final e = ReadAlong();
     expect(await e.prepare(), isTrue);
     await e.raiseAne();
-    expect(aneLoads(calls), ['control', 'enc1', 'enc0', 'front']);
+    expect(aneLoads(calls), ['control', 'enc1', 'enc0'], reason: 'nor one never tried, after it');
     calls.clear();
     await e.tryAne();
     expect(aneLoads(calls), ['control', 'enc1', 'enc0', 'pos', 'front']);
@@ -192,6 +231,11 @@ void main() {
     await e.tryAne();
     expect(e.units, 'cpu');
     expect(e.report(), contains('wrong answers'));
+    final calls = await fakePlugin(wrong: true);
+    final again = ReadAlong();
+    expect(await again.prepare(), isTrue);
+    await again.raiseAne();
+    expect(aneLoads(calls), isEmpty, reason: 'not loaded at every start for nothing');
   });
 
   test('a run that fails on the Neural Engine: the CPU answers it, and stays', () async {

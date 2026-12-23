@@ -26,8 +26,10 @@ Future<ModelFiles> ensureModelFiles({void Function(int done, int total)? progres
 Future<bool> modelFilesPresent() => platform.modelFilesPresent(readAlongModel);
 
 /// The same model rebuilt for the Neural Engine, in stages (Mishniac
-/// train/export_ane.py; about 113 MB). Downloaded only when asked for.
+/// train/export_ane.py; about 113 MB). Downloaded behind the first start, which
+/// listens on the CPU meanwhile.
 const aneModel = 'ashk-k8n-ane-v1';
+const aneStages = 4;
 const aneModelUrl = 'https://models.nt-wrks.xyz/models/$aneModel.zip';
 
 /// A text file of the Neural Engine pack.

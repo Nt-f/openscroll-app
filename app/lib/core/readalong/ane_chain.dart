@@ -5,7 +5,9 @@
 /// one model at a time and with no way to call it off; a compile that never
 /// ends holds up every later one until the phone restarts. So: one load at a
 /// time, never another behind one that has not answered, and what became of
-/// each stage is remembered, so that a stage that hung is not sent again.
+/// each stage is remembered, so that a stage that hung is not sent again, nor
+/// any untried one after it. Asking for it by hand (ReadAlong.tryAne) starts
+/// afresh.
 library;
 
 import 'dart:async';
@@ -17,26 +19,62 @@ import 'model_files.dart';
 
 /// What this device's Neural Engine is known to do with the chain.
 class AneStanding {
-  AneStanding({this.wanted = false, Map<String, String>? stages}) : stages = stages ?? {};
+  AneStanding({this.wanted = true, Map<String, String>? stages, this.stuckAt}) : stages = stages ?? {};
 
-  /// Asked for. Until then it is never tried.
+  /// Used unless turned off on this device.
   bool wanted;
 
-  /// Per stage: "ane" (it loads there), "trying" (a load began and no answer
-  /// was recorded: the app closed meanwhile), or why it goes on the CPU.
+  /// Per stage: "ane" (it loads there), [trying] or [tryingAgain] (a load
+  /// began and no answer was recorded: the app closed meanwhile), or why it
+  /// goes on the CPU.
   final Map<String, String> stages;
+
+  /// When not even the one-layer model was taken: it is let be for a day.
+  DateTime? stuckAt;
+
+  /// Closing the app during a first load is ordinary, so it is held against
+  /// the stage only the second time.
+  static const trying = 'trying', tryingAgain = 'trying again';
+  static const _closed = 'the app closed twice while it was loading', _noAnswer = 'no answer';
+
+  static bool untried(String? s) => s == null || s == trying;
+
+  bool get _anyHung => stages.values.any((v) => v == tryingAgain || v == _closed || v.startsWith(_noAnswer));
+
+  /// Whether to send [stage] to the Neural Engine.
+  bool sends(String stage) {
+    final s = stages[stage];
+    return s == 'ane' || (untried(s) && !_anyHung);
+  }
+
+  /// Whether a start has anything to gain from the Neural Engine.
+  bool worthIt(DateTime now) {
+    final at = stuckAt;
+    if (at != null && now.difference(at).abs() < const Duration(days: 1)) return false;
+    return stages.containsValue('ane') || (!_anyHung && (stages.length < aneStages || stages.values.any(untried)));
+  }
 
   static Future<AneStanding> read() async {
     try {
       final j = jsonDecode(await readAneStanding() ?? '{}') as Map<String, dynamic>;
-      if (j['pack'] != aneModel) return AneStanding(wanted: j['wanted'] == true);
-      return AneStanding(wanted: j['wanted'] == true, stages: (j['stages'] as Map).cast<String, String>());
+      if (j['pack'] != aneModel) return AneStanding(wanted: j['wanted'] != false);
+      final at = j['stuckAt'];
+      return AneStanding(
+        wanted: j['wanted'] != false,
+        stages: (j['stages'] as Map).cast<String, String>(),
+        stuckAt: at is int ? DateTime.fromMillisecondsSinceEpoch(at) : null,
+      );
     } catch (_) {
       return AneStanding();
     }
   }
 
-  Future<void> save() => writeAneStanding(jsonEncode({'pack': aneModel, 'wanted': wanted, 'stages': stages}));
+  Future<void> save() => writeAneStanding(jsonEncode({
+        'pack': aneModel,
+        'wanted': wanted,
+        'stages': stages,
+        'stuckAt': ?stuckAt?.millisecondsSinceEpoch,
+      }));
 }
 
 class AneChain {
@@ -78,12 +116,15 @@ abstract final class AneLoader {
     if (control == null) {
       log('Neural Engine: it does not take even a one-layer model, so the service that prepares models is stuck '
           'or busy. Restart the phone, then try again. Nothing is held against the read-along model');
+      standing.stuckAt = DateTime.now();
+      await standing.save();
       return null;
     }
     await ReadAlongCoreML.unload(control);
+    standing.stuckAt = null;
 
-    // a load the app was closed on: likely one that hung
-    standing.stages.updateAll((_, v) => v == 'trying' ? 'the app closed while it was loading' : v);
+    // a load the app was closed on twice: likely one that hung
+    standing.stages.updateAll((_, v) => v == AneStanding.tryingAgain ? AneStanding._closed : v);
 
     // the transformer, most of the work and the likeliest to load, first; the
     // front end last, so that if it hangs the others are already in place
@@ -92,18 +133,23 @@ abstract final class AneLoader {
     try {
       for (final name in stages.reversed) {
         final known = standing.stages[name];
-        if (pending != null || (known != null && known != 'ane')) {
-          log('$name: on the CPU (${known ?? 'the Neural Engine is stuck on $pending'})');
+        if (pending != null || !standing.sends(name)) {
+          final why = !AneStanding.untried(known) ? known : (pending != null ? 'the Neural Engine is stuck on $pending' : 'another stage hung');
+          log('$name: on the CPU ($why)');
         } else {
-          if (known == null) {
-            standing.stages[name] = 'trying';
+          if (known != 'ane') {
+            standing.stages[name] = known == null ? AneStanding.trying : AneStanding.tryingAgain;
             await standing.save();
           }
           final id = await _onAne(dir, name, stageTimeout, log, onFail: (why) => standing.stages[name] = why);
           if (id != null) {
-            standing.stages[name] = 'ane';
             ids[name] = id;
-            on[name] = await _reallyThere(dir, name, log) ? 'ane' : 'cpu';
+            // its load answered: recorded before anything else can cut it short
+            standing.stages[name] = 'ane';
+            await standing.save();
+            final there = await _reallyThere(dir, name, log);
+            on[name] = there ? 'ane' : 'cpu';
+            if (!there) standing.stages[name] = 'Core ML runs it on the CPU';
           }
           await standing.save();
           if (id != null) continue;
@@ -176,7 +222,7 @@ abstract final class AneLoader {
       final r = await _within(load, limit, () => log('$name: ${sw.elapsed.inSeconds} s, no answer yet'));
       if (r == null) {
         given = true;
-        final why = 'no answer in ${limit.inSeconds} s';
+        final why = '${AneStanding._noAnswer} in ${limit.inSeconds} s';
         log('$name: $why');
         onFail?.call(why);
         return null;

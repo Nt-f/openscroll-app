@@ -313,7 +313,7 @@ class ReadAlongBar extends StatelessWidget {
                   onPressed: e.aneBusy ? null : (e.units == 'ane' ? e.dropAne : e.tryAne),
                   child: e.aneBusy
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Text(e.units == 'ane' ? c.t.readAlongUseCpu : c.t.readAlongTryAne),
+                      : Text(e.units == 'ane' ? c.t.readAlongUseCpu : c.t.readAlongUseAne),
                 ),
               TextButton(
                 onPressed: () => Clipboard.setData(ClipboardData(text: report)),
