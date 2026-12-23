@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openscroll/core/print_plan.dart';
+import 'package:openscroll/ui/print/sheets.dart' show splitReading;
 
 void main() {
   // No Yom Tov unless a test says so.
@@ -38,5 +39,13 @@ void main() {
     }
     // 4 weeks of 7 fit in 30.
     expect(pages.first.length, 28);
+  });
+
+  test('a reading as its book and its place', () {
+    expect(splitReading('Arachin 19'), ('Arachin', '19'));
+    expect(splitReading('Bava Kamma 2a'), ('Bava Kamma', '2a'));
+    expect(splitReading('Negaim 11:1-2'), ('Negaim', '11:1-2'));
+    expect(splitReading('40:14-40:20'), ('40:14-40:20', ''));
+    expect(splitReading('Introduction'), ('Introduction', ''));
   });
 }

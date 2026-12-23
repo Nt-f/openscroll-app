@@ -18,12 +18,17 @@ import '../theme.dart';
 import 'offscreen.dart';
 import 'sheets.dart';
 
-/// How finely a printout is photographed: dots an inch.
-const printDpi = 200.0;
+/// How finely a printout is photographed: dots an inch,
+/// what an office printer sets type at, so small notes stay sharp.
+const printDpi = 300.0;
 const _ratio = printDpi / 72;
 
 /// White paper and black ink, for the reader's own text in print.
-final printPaper = Paper.custom(bg: Colors.white, fg: Colors.black, accent: const Color(0xFF2A2A2A), accent2: const Color(0xFF4A4A4A), highlight: const Color(0xFFDDDDDD));
+///
+/// The greys are darker than a screen's: a printer makes a pale one of dots,
+/// and small type breaks up in them.
+final printPaper = Paper.custom(bg: Colors.white, fg: Colors.black, accent: Colors.black, accent2: const Color(0xFF333333), highlight: const Color(0xFFDDDDDD))
+    .copyWith(muted: inkSoft);
 
 /// A finished printout: the PDF, and a small picture of each page to show.
 class Printout {
@@ -81,7 +86,7 @@ Offscreen offscreenFor(BuildContext context) {
 
 /// A small copy of a grey page, to show before it is saved.
 Future<ui.Image> _thumbnail(Uint8List grey, int width, int height) {
-  const step = 6;
+  const step = 8;
   final w = width ~/ step, h = height ~/ step;
   final rgba = Uint8List(w * h * 4);
   for (var y = 0; y < h; y++) {
@@ -128,8 +133,14 @@ class PrintSection {
 /// One reading to print: what it is, for the head of its pages, and its
 /// sections.
 class PrintReading {
-  PrintReading({required this.heading, required this.sections, required this.options, required this.hebrewView});
-  final String heading;
+  PrintReading({required this.title, required this.occasion, required this.sections, required this.options, required this.hebrewView});
+
+  /// What is learned ("Berachos 2"), large over the first page and at the
+  /// head of the rest.
+  final String title;
+
+  /// When, and as part of what ("Shabbos · Daf Yomi").
+  final String occasion;
   final List<PrintSection> sections;
   final RenderOptions options;
   final bool hebrewView;
@@ -147,8 +158,12 @@ bool _hasFigure(Block b) =>
     b.notes.any((n) => n.paragraphs.any((p) => p.any((r) => r.image != null)));
 
 /// Margins and the type size of a page of text, in points.
-const _side = 50.0, _top = 56.0, _bottom = 52.0;
+const _side = 54.0, _top = 62.0, _bottom = 58.0;
 const _bodyPoints = 10.5;
+
+/// Notes are set in two columns, as a sefer sets them: a line of small type
+/// the width of the page is too long to follow back. This is between them.
+const _gutter = 20.0;
 
 /// A page being filled, in pixels: blocks are copied onto it top down, and
 /// it is handed on when full.
@@ -198,13 +213,58 @@ class _Pager {
   }
 
   void _copy(Uint8List grey, int w, int from, int to) {
+    _stampAt(grey, w, from, to, 0);
+    _y += to - from;
+  }
+
+  /// Rows [from] to [to] of a picture, put down [x] pixels in from the margin
+  /// without moving on.
+  void _stampAt(Uint8List grey, int w, int from, int to, int x) {
     final page = _page!;
-    final cols = w.clamp(0, width - left);
+    final cols = w.clamp(0, width - left - x);
     for (var y = from; y < to; y++) {
-      final dst = (_y + y - from) * width + left;
+      final dst = (_y + y - from) * width + left + x;
       page.setRange(dst, dst + cols, grey, y * w);
     }
-    _y += to - from;
+  }
+
+  /// Sets [strip], one tall picture a column wide, in two columns [apart]
+  /// pixels from one's left edge to the other's, over as many pages as it
+  /// takes. On the last the two are evened, so neither is left hanging.
+  /// The first is on the right when [rtl].
+  Future<void> placeColumns(Uint8List strip, int w, int h, int apart, {bool rtl = false}) async {
+    if (h == 0) return;
+    if (_page == null) _start();
+    // A rule, or a heading, waiting to go over them.
+    final held = _held.fold<int>(0, (n, b) => n + b.$3);
+    final least = (bottom - top) * 0.12;
+    if (!empty && bottom - _y - held < least && (h / 2) + held > bottom - _y) await _turn();
+    await _release();
+    var from = 0;
+    while (from < h) {
+      final room = bottom - _y;
+      if (!empty && room < least && (h - from) / 2 > room) {
+        await _turn();
+        continue;
+      }
+      final rest = h - from;
+      int first, second;
+      // The shortest that takes all that is left, if it fits here.
+      var aim = (rest / 2).ceil();
+      while (true) {
+        final deep = math.min(aim, room);
+        first = rest <= deep ? rest : _toText(strip, w, h, from + _cutAt(strip, w, from, deep)) - from;
+        final after = rest - first;
+        second = after <= deep ? after : _cutAt(strip, w, from + first, deep);
+        if (first + second >= rest || deep >= room) break;
+        aim += (3 * _ratio).round();
+      }
+      _stampAt(strip, w, from, from + first, rtl ? apart : 0);
+      _stampAt(strip, w, from + first, from + first + second, rtl ? 0 : apart);
+      _y += math.max(first, second);
+      from = _toText(strip, w, h, from + first + second);
+      if (from < h) await _turn();
+    }
   }
 
   /// Where a block [h] high may be cut to end the page [room] pixels down:
@@ -226,6 +286,17 @@ class _Pager {
       if (hi - lo <= 14) return y - from;
     }
     return room;
+  }
+
+  /// The first row from [from] on with anything on it, so every column starts
+  /// level, on its text.
+  static int _toText(Uint8List grey, int w, int h, int from) {
+    for (var y = from; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (grey[y * w + x] < 200) return y;
+      }
+    }
+    return h;
   }
 
   /// Headings waiting for what they head, to go on whichever page it does.
@@ -307,9 +378,9 @@ class _Pager {
 }
 
 /// Fetches, renders and lays out [readings] on letter pages, each reading
-/// starting on a page of its own, with its heading at the head of every page
-/// and the page's number at the foot. [footnotes] puts each section's notes
-/// after it. [progress] hears each section done; [skipped] hears a section
+/// starting on a page of its own under its title, with a running head on the
+/// pages after and the page's number at the foot. [footnotes] puts each
+/// section's notes after it. [progress] hears each section done; [skipped] hears a section
 /// that could not be had.
 Future<Printout> printReadings(
   BuildContext context,
@@ -325,25 +396,20 @@ Future<Printout> printReadings(
   final thumbs = <ui.Image>[];
   final width = letterSheet.width - _side * 2;
   final scale = _bodyPoints / (18.5 * settings.fontScale);
-  var heading = '';
+  PrintReading? current;
+  var opening = false;
   var number = 0;
 
-  Future<({Uint8List grey, int w, int h})> shoot(Widget child, {Duration patience = Duration.zero}) async {
-    final shot = await stage.capture(child, width: width, pixelRatio: _ratio, patience: patience);
+  Future<({Uint8List grey, int w, int h})> shoot(Widget child, {double? wide, Duration patience = Duration.zero}) async {
+    final shot = await stage.capture(child, width: wide ?? width, pixelRatio: _ratio, patience: patience);
     final w = shot.image.width, h = shot.image.height;
     return (grey: await greyPixels(shot.image), w: w, h: h);
   }
 
-  Future<void> stamp(Uint8List page, int pw, String text, double y, {required bool head}) async {
-    final shot = await shoot(
-      Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: head ? TextAlign.start : TextAlign.center,
-        style: TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: head ? 7.5 : 8, color: inkSoft, letterSpacing: head ? 0.4 : 0),
-      ),
-    );
+  const small = TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 8, color: inkSoft, height: 1.2);
+
+  Future<void> stamp(Uint8List page, int pw, Widget child, double y) async {
+    final shot = await shoot(child);
     final top = (y * _ratio).round();
     final left = (_side * _ratio).round();
     for (var row = 0; row < shot.h && top + row < page.length ~/ pw; row++) {
@@ -357,8 +423,30 @@ Future<Printout> printReadings(
 
   final pager = _Pager((page, w, h) async {
     number++;
-    await stamp(page, w, heading, 30, head: true);
-    await stamp(page, w, '$number', letterSheet.height - 36, head: false);
+    // The first page of a reading has its title; the rest say whose they are.
+    if (!opening) {
+      await stamp(
+        page,
+        w,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(current!.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: small.copyWith(color: ink, fontWeight: FontWeight.w700))),
+                const SizedBox(width: 16),
+                Text(current.occasion, maxLines: 1, style: small),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Container(height: 0.5, color: inkFaint),
+          ],
+        ),
+        36,
+      );
+    }
+    opening = false;
+    await stamp(page, w, Text('$number', textAlign: TextAlign.center, style: small.copyWith(fontSize: 9, color: ink)), letterSheet.height - 40);
     pdf.add(GreyPage(width: w, height: h, pixels: page, pointsWide: letterSheet.width, pointsHigh: letterSheet.height));
     thumbs.add(await _thumbnail(page, w, h));
   });
@@ -367,16 +455,25 @@ Future<Printout> printReadings(
   var done = 0;
   for (final reading in readings) {
     await pager.flush();
-    heading = reading.heading;
-    final style = ReadingStyle(settings, printPaper, hebrewView: reading.hebrewView, scale: scale);
+    current = reading;
+    final style = ReadingStyle(settings, printPaper, hebrewView: reading.hebrewView, scale: scale, printed: true);
     final em = style.size;
     final title = await shoot(
       Padding(
-        padding: EdgeInsets.only(bottom: em),
-        child: Text(reading.heading, style: const TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black, height: 1.25)),
+        padding: EdgeInsets.only(bottom: em * 1.4),
+        child: Column(
+          children: [
+            Text(reading.occasion, textAlign: TextAlign.center, style: small.copyWith(fontSize: 9.5, letterSpacing: 0.3)),
+            const SizedBox(height: 5),
+            Text(reading.title, textAlign: TextAlign.center, style: small.copyWith(fontSize: 23, fontWeight: FontWeight.w700, color: ink, height: 1.2)),
+            const SizedBox(height: 11),
+            Container(width: 54, height: 1, color: ink),
+          ],
+        ),
       ),
     );
     await pager.newPage();
+    opening = true;
     await pager.place(title.grey, title.w, title.h, keepWithNext: true);
 
     for (final section in reading.sections) {
@@ -394,7 +491,13 @@ Future<Printout> printReadings(
         final head = await shoot(
           Padding(
             padding: EdgeInsets.only(top: em * 0.6, bottom: em * 0.3),
-            child: Text(t, style: const TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, fontSize: 11, fontWeight: FontWeight.w700, color: inkSoft, letterSpacing: 0.8)),
+            child: Row(
+              children: [
+                Text(t, style: small.copyWith(fontSize: 11, fontWeight: FontWeight.w700, color: ink)),
+                const SizedBox(width: 10),
+                Expanded(child: Container(height: 0.5, color: inkFaint)),
+              ],
+            ),
           ),
         );
         await pager.place(head.grey, head.w, head.h, keepWithNext: true);
@@ -429,16 +532,26 @@ Future<Printout> printReadings(
           ),
         );
         await pager.place(rule.grey, rule.w, rule.h, keepWithNext: true);
+        // Photographed one by one, a column wide, and joined into one strip
+        // for the pager to divide.
+        final column = (width - _gutter) / 2;
+        final strip = BytesBuilder(copy: false);
+        var stripWide = 0, stripHigh = 0;
         for (final note in doc.notes) {
           final shot = await shoot(
             Padding(
               padding: EdgeInsets.only(bottom: em * 0.35),
-              child: NoteBody(note: note, style: style, actions: actions, scale: 0.85),
+              child: NoteBody(note: note, style: style, actions: actions, scale: 0.8),
             ),
+            wide: column,
             patience: note.paragraphs.expand((p) => p).any((r) => r.image != null) ? const Duration(seconds: 3) : Duration.zero,
           );
-          if (shot.h > 0) await pager.place(shot.grey, shot.w, shot.h);
+          if (shot.h == 0) continue;
+          strip.add(shot.grey);
+          stripWide = shot.w;
+          stripHigh += shot.h;
         }
+        await pager.placeColumns(strip.takeBytes(), stripWide, stripHigh, ((column + _gutter) * _ratio).round(), rtl: reading.hebrewView);
       }
       pager.gap(8);
       progress?.call(++done, total);

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/api.dart';
 import 'session.dart';
 
 /// Whether a volume may be read: bought outright, or held by subscription
@@ -53,6 +55,8 @@ class Ownership extends ChangeNotifier {
         lastCheck = j['checked'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['checked'] as int);
         expires = {for (final e in (j['expires'] as Map? ?? const {}).entries) '${e.key}': DateTime.fromMillisecondsSinceEpoch(e.value as int)};
         _dismissedFor = j['dismissed'] as int?;
+        _wholeAt = j['whole'] as int?;
+        _refused = j['refused'] as String?;
       }
     } catch (e) {
       debugPrint('OpenScroll: ownership unreadable ($e)');
@@ -77,6 +81,41 @@ class Ownership extends ChangeNotifier {
 
   int? _dismissedFor;
 
+  /// When the whole library was last found to be the account's own, and the
+  /// volume that last showed it is not.
+  int? _wholeAt;
+  String? _refused;
+
+  /// The account bought the whole library, once: nothing in it is held by
+  /// subscription, and it opens every book ([noteWhole]).
+  bool get ownsLibrary => _wholeAt != null;
+
+  /// Nothing is held by subscription, as of the last check: what the account
+  /// opens, it bought.
+  bool get noneBySubscription => lastCheck != null && subscriptions.isEmpty && !expires.values.any((end) => lastCheck!.isBefore(end));
+
+  /// Whether to ask (again) if the whole library is owned: a yes stands for a
+  /// month, a no is asked again at each check, which one refusal settles.
+  bool get wholeDue => noneBySubscription && (_wholeAt == null || _now().difference(DateTime.fromMillisecondsSinceEpoch(_wholeAt!)) > const Duration(days: 30));
+
+  /// The volume to ask about first: the one refused last time.
+  String? get lastRefused => _refused;
+
+  /// What asking for every book found: all of them opened, or [refused] did
+  /// not. With all of them open and none by subscription, a subscription that
+  /// lapsed before the purchase has nothing left to close.
+  void noteWhole({String? refused}) {
+    if (refused == null) {
+      _wholeAt = _now().millisecondsSinceEpoch;
+      expires = {};
+    } else {
+      _wholeAt = null;
+    }
+    _refused = refused;
+    _save();
+    notifyListeners();
+  }
+
   void _save() => _prefs.setString(
         _key,
         jsonEncode({
@@ -84,6 +123,8 @@ class Ownership extends ChangeNotifier {
           'checked': lastCheck?.millisecondsSinceEpoch,
           'expires': {for (final e in expires.entries) e.key: e.value.millisecondsSinceEpoch},
           'dismissed': _dismissedFor,
+          'whole': _wholeAt,
+          'refused': _refused,
         }),
       );
 
@@ -109,6 +150,7 @@ class Ownership extends ChangeNotifier {
     expires = next;
     subscriptions = [for (final s in (reply['active_subscriptions'] as List? ?? const [])) '$s'];
     lastCheck = now;
+    if (!noneBySubscription) _wholeAt = null;
     _save();
     notifyListeners();
   }
@@ -119,6 +161,8 @@ class Ownership extends ChangeNotifier {
     subscriptions = const [];
     lastCheck = null;
     _dismissedFor = null;
+    _wholeAt = null;
+    _refused = null;
     _save();
     notifyListeners();
   }
@@ -213,11 +257,46 @@ class OwnershipDriver {
     if (_checking || !_canCheck) return;
     _checking = true;
     try {
-      ownership.applyCheck(await session.api.rentals());
+      final api = session.api;
+      ownership.applyCheck(await api.rentals());
+      if (ownership.wholeDue) await _checkWhole(api);
     } catch (e) {
       debugPrint('OpenScroll: subscription check failed ($e)');
     } finally {
       _checking = false;
+    }
+  }
+
+  /// Asks for a volume of every book, a few at a time, until one is refused.
+  /// Most accounts are refused within the first few; only one that holds the
+  /// whole library is asked about all of it, and that once a month. An
+  /// account changed, or a connection dropped, on the way settles nothing.
+  Future<void> _checkWhole(ArtScrollApi api) async {
+    final last = ownership.lastRefused;
+    final skus = [?last, for (final s in session.catalog.librarySample) if (s != last) s];
+    if (skus.isEmpty) return;
+    for (var i = 0; i < skus.length; i += 4) {
+      final some = skus.sublist(i, min(i + 4, skus.length));
+      // Behind whatever the reader is opening.
+      while (session.busy) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      final open = await Future.wait(some.map((s) => _opens(api, s)));
+      if (!identical(api, session.api) || !_canCheck) return;
+      final no = open.indexOf(false);
+      if (no >= 0) return ownership.noteWhole(refused: some[no]);
+    }
+    ownership.noteWhole();
+  }
+
+  /// A volume the store has nothing for (not out yet) is no one's: it does not
+  /// count against the account.
+  static Future<bool> _opens(ArtScrollApi api, String sku) async {
+    try {
+      return await api.canOpen(sku);
+    } on ArtScrollApiError catch (e) {
+      if (e.apiError.contains('No Pages Exist')) return true;
+      rethrow;
     }
   }
 

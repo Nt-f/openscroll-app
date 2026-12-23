@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:http/http.dart' as http;
-import 'package:pointycastle/export.dart';
 
+import '../core/signed_download.dart';
 import 'kindle_release_key.dart';
 
 /// Updates for the Kindle build, the way the web build takes them: found and
@@ -184,58 +183,29 @@ class KindleUpdate extends ChangeNotifier {
     await for (final e in Directory(_updateDir).list()) {
       if (e is File && e.path.endsWith('.kpkg') && !e.path.endsWith('/$file')) await e.delete();
     }
-    final target = File('$_updateDir/$file');
-    if (await target.exists() && await _sha256Of(target) == sha) return;
-    state = KindleUpdateState.downloading;
-    progress = 0;
-    notifyListeners();
-    final part = File('${target.path}.part');
-    final response = await _http.send(http.Request('GET', url)).timeout(const Duration(seconds: 60));
-    if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
-    final total = size ?? response.contentLength ?? 0;
-    final out = part.openWrite();
-    final digest = _DigestSink();
-    final hashing = crypto.sha256.startChunkedConversion(digest);
-    var got = 0;
-    try {
-      await for (final chunk in response.stream.timeout(const Duration(seconds: 60))) {
-        out.add(chunk);
-        hashing.add(chunk);
-        got += chunk.length;
-        if (total > 0) {
-          final p = got / total;
-          // Every 5%: each notice is a redraw, and on e-ink a redraw is slow.
-          if ((p * 20).floor() != (progress * 20).floor()) {
-            progress = p;
-            notifyListeners();
-          }
-        }
-      }
-    } finally {
-      await out.close();
-      hashing.close();
-    }
-    if (digest.value.toString() != sha) {
-      await part.delete();
-      throw const FormatException('the download does not match its signed checksum');
-    }
-    await part.rename(target.path);
+    await downloadVerified(
+      _http,
+      url,
+      File('$_updateDir/$file'),
+      sha: sha,
+      size: size,
+      onProgress: (p) {
+        state = KindleUpdateState.downloading;
+        progress = p;
+        notifyListeners();
+      },
+    );
   }
-
-  static Future<String> _sha256Of(File f) async => (await crypto.sha256.bind(f.openRead()).first).toString();
 
   /// Whether [signature] (base64) is the release key's over this build and
   /// checksum.
   @visibleForTesting
-  static bool verifyStatement(int build, String sha256Hex, String signature, {BigInt? modulus, BigInt? exponent}) {
-    try {
-      final key = RSAPublicKey(modulus ?? BigInt.parse(kindleReleaseModulus, radix: 16), exponent ?? BigInt.from(kindleReleaseExponent));
-      final signer = RSASigner(SHA256Digest(), '0609608648016503040201')..init(false, PublicKeyParameter<RSAPublicKey>(key));
-      return signer.verifySignature(Uint8List.fromList(utf8.encode(statement(build, sha256Hex))), RSASignature(base64Decode(signature)));
-    } catch (_) {
-      return false;
-    }
-  }
+  static bool verifyStatement(int build, String sha256Hex, String signature, {BigInt? modulus, BigInt? exponent}) => signedBy(
+        statement(build, sha256Hex),
+        signature,
+        modulus: modulus ?? BigInt.parse(kindleReleaseModulus, radix: 16),
+        exponent: exponent ?? BigInt.from(kindleReleaseExponent),
+      );
 
   /// What the release key signs (app/kindle/publish.sh writes the same).
   static String statement(int build, String sha256Hex) => 'openscroll-kindle\n$build\n$sha256Hex\n';
@@ -255,12 +225,4 @@ class KindleUpdate extends ChangeNotifier {
     _http.close();
     super.dispose();
   }
-}
-
-class _DigestSink implements Sink<crypto.Digest> {
-  late crypto.Digest value;
-  @override
-  void add(crypto.Digest data) => value = data;
-  @override
-  void close() {}
 }

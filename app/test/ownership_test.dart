@@ -80,4 +80,58 @@ void main() {
     expect(o.of('TBR1').holding, Holding.owned);
     expect(o.lastCheck, isNull);
   });
+
+  group('the whole library, bought once', () {
+    Map<String, dynamic> none() => {'active_subscriptions': <String>[], 'rentals': <Object>[], 'server_time': '2026-11-22 10:00:00'};
+
+    test('is asked about only when nothing is held by subscription, and stands across a restart', () {
+      final o = make();
+      expect(o.wholeDue, isFalse, reason: 'nothing checked yet');
+      o.applyCheck(reply());
+      expect(o.wholeDue, isFalse, reason: 'a subscription opens every book too');
+      o
+        ..forget()
+        ..applyCheck(none());
+      expect(o.wholeDue, isTrue);
+      expect(o.ownsLibrary, isFalse, reason: 'no subscription is not every book');
+      o.noteWhole();
+      expect(o.ownsLibrary, isTrue);
+      expect(o.wholeDue, isFalse);
+      expect(make().ownsLibrary, isTrue);
+      now = now.add(const Duration(days: 31));
+      expect(o.wholeDue, isTrue);
+    });
+
+    test('one refusal says no, and is what is asked about first next time', () {
+      final o = make()
+        ..applyCheck(none())
+        ..noteWhole(refused: 'TBR1');
+      expect(o.ownsLibrary, isFalse);
+      expect(make().lastRefused, 'TBR1');
+      expect(o.wholeDue, isTrue, reason: 'it may be bought since');
+    });
+
+    test('bought after a subscription lapsed: the lapse closes nothing', () {
+      final o = make()..applyCheck(reply());
+      now = now.add(const Duration(days: 40));
+      o.applyCheck(none());
+      expect(o.of('TBR1').holding, Holding.ended);
+      expect(o.wholeDue, isTrue);
+      o.noteWhole();
+      expect(o.of('TBR1').holding, Holding.owned);
+    });
+
+    test('a subscription taken, or another account, ends it', () {
+      final o = make()
+        ..applyCheck(none())
+        ..noteWhole()
+        ..applyCheck(reply());
+      expect(o.ownsLibrary, isFalse);
+      o
+        ..applyCheck(none())
+        ..noteWhole()
+        ..forget();
+      expect(o.ownsLibrary, isFalse);
+    });
+  });
 }

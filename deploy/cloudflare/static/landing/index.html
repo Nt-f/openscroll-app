@@ -3,105 +3,303 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenScroll</title>
-  <meta name="description" content="OpenScroll is an independent, offline-first reader for the ArtScroll digital library: Talmud, Mishnah, Siddur, Chumash and more, on every device.">
-  <meta name="theme-color" content="#000000">
+  <title>OpenScroll: your seforim, on every screen</title>
+  <meta name="description" content="A free reader for the ArtScroll digital library: Gemara on the traditional page, Mishnah, Siddur, Chumash and Halachah, online and off. For iPhone, iPad, Mac, Windows, Linux and Android.">
+  <meta name="theme-color" content="#5c2023">
+  <!-- Safari's own offer of the app, on iPhone and iPad (smart-banner.js). -->
+  <meta name="apple-itunes-app" content="app-id=6838046442">
+  <meta property="og:title" content="OpenScroll">
+  <meta property="og:description" content="Your seforim, on every screen.">
+  <meta property="og:url" content="https://openscroll.ink/">
   <link rel="icon" type="image/svg+xml" href="/app/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/app/favicon.png">
   <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
-  <link rel="manifest" href="/app/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Noto+Rashi+Hebrew:wght@400;700&display=swap" rel="stylesheet">
   <style>
+    /* The page is a sefer: burgundy cloth and gilt for its binding, plain
+       white paper and black ink inside. */
     :root {
-      --paper: #ffffff; --panel: #f4f4f2; --ink: #000000; --muted: #5f5e5a; --gold: #f5c518; --cream: #ffffff;
+      --cloth: #5c2023; --cloth-deep: #45171a; --gilt: #e6c983; --on-cloth: #f8f0dc;
+      --paper: #ffffff; --ink: #000000; --soft: #55534e; --rule: #dedcd6; --gold: #8c6a12; --lit: #f7e7b4;
+      color-scheme: light dark;
     }
     @media (prefers-color-scheme: dark) {
-      :root { --paper: #000000; --panel: #1a1a18; --ink: #edebe6; --muted: #a3a19b; }
+      :root { --paper: #000000; --ink: #edebe6; --soft: #aaa8a1; --rule: #2e2d2a; --gold: #e3bc4a; }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 Literata, Georgia, serif; }
-    a { color: inherit; }
-    .mast { background: #000000; color: var(--cream); }
-    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-    nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
-    .mark { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; text-decoration: none; }
-    .mark img { display: block; }
-    .hero { padding: 56px 0 72px; display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
-    .hero > * { min-width: 0; }
-    body { overflow-x: hidden; }
-    @media (max-width: 520px) { nav .btn { display: none; } .hero { padding: 32px 0 48px; } }
-    .hero .he { font: 700 clamp(30px, 5vw, 44px)/1.1 'Frank Ruhl Libre', serif; color: var(--gold); direction: rtl; text-align: right; }
-    h1 { margin: 0; font-size: clamp(36px, 6vw, 60px); line-height: 1.05; font-weight: 800; letter-spacing: -0.5px; max-width: 16ch; }
-    .lede { margin: 0; max-width: 54ch; font-size: 19px; color: #c9c7c1; }
-    .cta { display: flex; flex-wrap: wrap; gap: 12px; }
-    .btn { white-space: nowrap; display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 999px; font: 600 16px system-ui, sans-serif;
-      text-decoration: none; }
-    .btn.primary { background: var(--gold); color: #000000; }
-    .btn.ghost { border: 1px solid rgba(255,255,255,.4); color: var(--cream); }
-    .shelf { display: flex; align-items: flex-end; gap: 4px; height: 120px; margin-top: 8px; overflow: hidden; }
-    .shelf i { display: block; width: 30px; border-radius: 3px 3px 0 0; border-top: 3px solid rgba(230,201,131,.6);
-      box-shadow: inset 2px 0 0 rgba(255,255,255,.1), inset -3px 0 0 rgba(0,0,0,.25); }
-    .ledge { height: 8px; background: #cdb894; border-radius: 2px; }
-    section { padding: 64px 0 24px; }
-    h2 { font-size: 28px; margin: 0 0 24px; font-weight: 800; }
-    .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
-    .card { background: var(--panel); border-radius: 20px; padding: 20px 22px; }
-    .card h3 { margin: 0 0 6px; font-size: 19px; }
-    .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
-    .note { margin-top: 40px; max-width: 70ch; color: var(--muted); }
-    footer { padding: 48px 0; color: var(--muted); font: 14px system-ui, sans-serif; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.6 Literata, Georgia, serif; overflow-x: hidden; }
+    a { color: inherit; text-underline-offset: .2em; }
+    h1, h2, h3, p { margin: 0; }
+    img { display: block; max-width: 100%; height: auto; }
+    :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+    .cover :focus-visible, .get :focus-visible { outline-color: var(--gilt); }
+    .in { width: min(1120px, 100% - 48px); margin-inline: auto; }
+
+    /* ── The cover ── */
+    .cover { background: var(--cloth); color: var(--on-cloth); overflow: hidden; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 22px; }
+    .top img { height: 30px; width: auto; }
+    .top nav { display: flex; gap: 26px; font-size: 16px; }
+    .top nav a { white-space: nowrap; text-decoration: none; padding-block: 6px; }
+    .top nav a:hover { text-decoration: underline; }
+    .open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: clamp(32px, 5vw, 72px); align-items: start; }
+    .say { padding-block: clamp(28px, 7vw, 92px) 64px; }
+    h1 { font-size: clamp(40px, 4.7vw, 62px); line-height: 1.04; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+    .say p { margin-top: 22px; max-width: 42ch; font-size: 19px; }
+    .do { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 34px; }
+    .btn { display: inline-flex; align-items: center; min-height: 54px; padding: 0 26px; border-radius: 8px; background: var(--gilt); color: #000; font-weight: 700; font-size: 18px; text-decoration: none; }
+    .btn:hover { background: #f1d998; }
+    .say .also { margin-top: 18px; font-size: 16px; color: #e3cfc0; max-width: none; }
+
+    /* ── The daf ── Laid out as the Vilna page is: the Gemara in the middle,
+       Rashi by the binding and Tosafos at the edge, each closing round it
+       above and below. All of it in cqw, so it is one page at any size. */
+    .leaf { container-type: inline-size; position: relative; margin-top: clamp(0px, 3vw, 34px); height: 620px; }
+    .daf { position: relative; direction: rtl; width: 100%; aspect-ratio: 1 / 1.42; background: #fff; color: #000; padding: 4cqw 4.4cqw; box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 24px 60px rgba(0,0,0,.35); font-family: 'Noto Rashi Hebrew', 'Frank Ruhl Libre', serif; }
+    .head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; font: 700 3.1cqw/1 'Frank Ruhl Libre', serif; padding-bottom: 1.6cqw; }
+    .head :last-child { text-align: left; }
+    .body { position: relative; display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.2cqw; }
+    .side { font-size: 2.02cqw; line-height: 1.34; text-align: justify; word-break: normal; height: 112cqw; overflow: hidden; }
+    .side b { font-family: 'Frank Ruhl Libre', serif; font-size: 1.12em; }
+    /* Half the Gemara's room, held open on the inner side of each. */
+    .side::before { content: ''; width: 24.2cqw; height: 72cqw; }
+    .rashi::before { float: left; shape-outside: inset(10.4cqw 0 0 0); }
+    .tos::before { float: right; shape-outside: inset(10.4cqw 0 0 0); }
+    .gem { position: absolute; top: 11.4cqw; left: 50%; width: 46cqw; transform: translateX(-50%); font: 500 3.35cqw/1.52 'Frank Ruhl Libre', serif; text-align: justify; }
+    .word { display: block; text-align: center; font-size: 10cqw; font-weight: 700; line-height: 1; border: .5cqw double #000; padding: 1.6cqw 0 2.4cqw; margin-bottom: 1.2cqw; }
+    .gem [role=button] { cursor: pointer; border-radius: .5cqw; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    .gem [role=button]:hover { background: #f4f1e6; }
+    .daf .on, .gem [role=button].on { background: var(--lit); }
+    .side span { transition: background .25s; }
+    .says { position: absolute; z-index: 2; direction: ltr; width: min(300px, 74cqw); padding: 11px 15px 12px; border-radius: 8px; background: #000; color: #fff; font: 400 17px/1.4 Literata, serif; pointer-events: none; opacity: 0; transition: opacity .18s; }
+    .says.shown { opacity: 1; }
+    .says::after { content: ''; position: absolute; left: var(--at, 50%); bottom: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: #000; transform: translateX(-50%); }
+    .says small { display: block; margin-top: 3px; font-size: 14px; color: #cfccc3; }
+    .edge { height: 12px; background: linear-gradient(var(--cloth-deep), var(--cloth-deep)) , var(--gilt); background-size: 100% 9px, auto; background-repeat: no-repeat; }
+
+    /* ── Inside ── */
+    .part { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(36px, 7vw, 96px); align-items: center; padding-block: clamp(64px, 9vw, 120px); }
+    .part.flip > :first-child { order: 2; }
+    h2 { font-size: clamp(30px, 3.8vw, 44px); line-height: 1.12; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
+    .part p { margin-top: 18px; color: var(--soft); max-width: 46ch; }
+    .part + .part { padding-top: 0; }
+    .phone { width: min(320px, 82%); margin-inline: auto; border: 9px solid #000; border-radius: 44px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--rule); }
+    .marks { display: flex; justify-content: center; gap: 16px; }
+    .marks img { width: min(196px, 46%); background: #fff; box-shadow: 0 0 0 1px var(--rule), 0 14px 34px rgba(0,0,0,.16); }
+    .marks img:first-child { rotate: -2deg; } .marks img:last-child { rotate: 1.5deg; margin-top: 30px; }
+    .more { border-top: 1px solid var(--rule); padding-block: clamp(56px, 8vw, 96px); }
+    .more dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 34px 56px; margin: 40px 0 0; }
+    .more dt { font-weight: 700; font-size: 20px; }
+    .more dd { margin: 5px 0 0; color: var(--soft); font-size: 17px; }
+
+    /* ── The downloads ── */
+    .get { background: var(--cloth); color: var(--on-cloth); border-top: 3px solid var(--gilt); padding-block: clamp(56px, 8vw, 100px); scroll-margin-top: 0; }
+    .get ul { list-style: none; margin: 36px 0 0; padding: 0; border-top: 1px solid rgba(230,201,131,.35); }
+    .get li { display: grid; grid-template-columns: minmax(0, 13ch) minmax(0, 1fr) auto; align-items: center; gap: 4px 28px; padding: 18px 0; border-bottom: 1px solid rgba(230,201,131,.35); }
+    .get h3 { font-size: 22px; line-height: 1.25; }
+    .get li p { font-size: 16.5px; line-height: 1.45; color: #e3cfc0; }
+    .get li .btn { min-height: 46px; padding: 0 20px; font-size: 16.5px; background: none; color: var(--gilt); box-shadow: inset 0 0 0 1.5px var(--gilt); min-width: 216px; justify-content: center; }
+    .get li .btn:hover, .get li.yours .btn { background: var(--gilt); color: #000; }
+    .get .fine { margin-top: 26px; max-width: 68ch; font-size: 16px; color: #e3cfc0; }
+
+    footer { padding-block: 40px 56px; color: var(--soft); font-size: 16px; }
+    footer p { max-width: 72ch; }
+    footer nav { display: flex; gap: 24px; margin-top: 16px; }
+
+    @media (max-width: 900px) {
+      .open { grid-template-columns: minmax(0, 1fr); gap: 0; }
+      .say { padding-bottom: 36px; }
+      .leaf { width: min(560px, 100%); margin-inline: auto; height: min(560px, 112vw); }
+      .part { grid-template-columns: minmax(0, 1fr); }
+      .part.flip > :first-child { order: 0; }
+    }
+    @media (max-width: 640px) {
+      .in { width: calc(100% - 36px); }
+      .top nav a:not(:last-child) { display: none; }
+      .get li { grid-template-columns: minmax(0, 1fr); padding: 20px 0; }
+      .get li .btn { justify-self: start; margin-top: 8px; }
+      .do .btn { width: 100%; justify-content: center; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
   </style>
 </head>
 <body>
-  <header class="mast">
-    <div class="wrap">
-      <nav aria-label="Site">
-        <a class="mark" href="/"><img src="logo-light.svg" alt="" width="50" height="28">OpenScroll</a>
-        <a class="btn ghost" href="/app/">Open the reader</a>
-      </nav>
-      <div class="hero">
-        <div class="he" lang="he">ספרייה פתוחה</div>
-        <h1>Your seforim, on every screen.</h1>
-        <p class="lede">An offline-first reader for the ArtScroll digital library. Talmud on the traditional page, Mishnah, Siddur, Chumash and Halachah, with your daily learning kept in one place.</p>
-        <div class="cta">
-          <a class="btn primary" href="/app/">Open the reader</a>
-          <a class="btn ghost" href="/app/#/library/talmud-bavli">Read the Vilna Talmud, free</a>
-          <a class="btn ghost" href="/app/?install">Install the app</a>
-        </div>
-        <div aria-hidden="true">
-          <div class="shelf">
-            <i style="height:112px;background:#6e2a2a"></i><i style="height:104px;width:46px;background:#6e2a2a"></i><i style="height:110px;background:#6e2a2a"></i>
-            <i style="height:100px;width:40px;background:#6e2a2a"></i><i style="height:116px;background:#6e2a2a"></i><i style="height:108px;background:#22344f"></i>
-            <i style="height:112px;background:#22344f"></i><i style="height:98px;width:44px;background:#5a3b22"></i><i style="height:106px;background:#5a3b22"></i>
-            <i style="height:114px;background:#2e4e58"></i><i style="height:102px;background:#2e4e58"></i><i style="height:110px;width:38px;background:#2f4a3a"></i>
-            <i style="height:104px;background:#4b2f4a"></i><i style="height:112px;background:#6a5220"></i>
+  <header class="cover">
+    <div class="in">
+      <div class="top">
+        <a href="/"><img src="lockup.svg" alt="OpenScroll" width="164" height="30"></a>
+        <nav aria-label="Site"><a href="#inside">What’s inside</a><a href="#download">Downloads</a><a href="/app/">Web reader</a></nav>
+      </div>
+      <div class="open">
+        <div class="say">
+          <h1>Your seforim, on every screen.</h1>
+          <p>OpenScroll reads the books in your ArtScroll digital library: Gemara on the page you know, Mishnah, Siddur, Chumash and Halachah, with or without a connection.</p>
+          <div class="do">
+            <a class="btn" id="get" href="#download">Download OpenScroll</a>
+            <a href="/app/">Read in your browser</a>
           </div>
-          <div class="ledge"></div>
+          <p class="also" id="also">Free for iPhone, iPad, Mac, Windows, Linux and Android.</p>
+        </div>
+        <div class="leaf">
+          <div class="daf" lang="he">
+            <div class="head"><span>מאימתי</span><span>פרק ראשון</span><span>ברכות ב.</span></div>
+            <div class="body">
+              <div class="side rashi"><span id="r1"><b>מאימתי קורין את שמע בערבין. משעה שהכהנים נכנסים לאכול בתרומתן.</b> כהנים שנטמאו וטבלו והעריב שמשן והגיע עתם לאכול בתרומה:</span>
+            <span id="r2"><b>עד סוף האשמורה הראשונה.</b> שליש הלילה כדמפרש בגמרא (דף ג.) ומשם ואילך עבר זמן דלא מקרי תו זמן שכיבה ולא קרינן ביה בשכבך ומקמי הכי נמי לאו זמן שכיבה לפיכך הקורא קודם לכן לא יצא ידי חובתו. אם כן למה קורין אותה בבית הכנסת כדי לעמוד בתפלה מתוך דברי תורה והכי תניא בבריי&#x27; בברכות ירושלמי. ולפיכך חובה עלינו לקרותה משתחשך. ובקריאת פרשה ראשונה שאדם קורא על מטתו יצא:</span>
+            <span id="r3"><b>עד שיעלה עמוד השחר.</b> שכל הלילה קרוי זמן שכיבה:</span>
+            <span><b>הקטר חלבים ואברים.</b> של קרבנות שנזרק דמן ביום:</span>
+            <span><b>מצותן.</b> להעלות כל הלילה ואינן נפסלים בלינה עד שיעלה עמוד השחר והן למטה מן המזבח דכתיב ולא ילין לבקר (שמות ל״ד:כ״ה):</span>
+            <span><b>חלבים.</b> של כל קרבנות:</span>
+            <span><b>אברים.</b> של עולה:</span>
+            <span><b>וכל הנאכלים ליום אחד.</b> כגון חטאת ואשם וכבשי עצרת ומנחות ותודה:</span>
+            <span><b>מצותן.</b> זמן אכילתן:</span>
+            <span><b>עד שיעלה עמוד השחר.</b> והוא מביאן להיות נותר דכתיב בתודה לא יניח ממנו עד בקר (ויקרא ז׳:ט״ו) וכלם מתודה ילמדו:</span>
+            <span><b>אם כן למה אמרו חכמים עד חצות.</b> בקריאת שמע ובאכילת קדשים:</span>
+            <span><b>כדי להרחיק אדם מן העבירה.</b> ואסרום באכילה קודם זמנן כדי שלא יבא לאוכלן לאחר עמוד השחר ויתחייב כרת וכן בקריאת שמע לזרז את האדם שלא יאמר יש לי עוד שהות ובתוך כך יעלה עמוד השחר ועבר לו הזמן. והקטר חלבים דקתני הכא לא אמרו בו חכמים עד חצות כלל ולא נקט להו הכא אלא להודיע שכל דבר הנוהג בלילה כשר כל הלילה. והכי נמי תנן בפרק שני דמגילה (דף כ:) כל הלילה כשר לקצירת העומר ולהקטר חלבים ואברים:</span>
+            <span><b>היכא קאי.</b> מהיכא קא סליק דתנא ביה חובת קריאת שמע שהתחיל לשאול כאן זמן הקריאה:</span>
+            <span><b>אקרא קאי.</b> ושם למד חובת הקריאה:</span>
+            <span><b>ואי בעית אימא.</b> הא דתנא ערבין ברישא יליף מברייתו של עולם:</span>
+            <span><b>והדר תנא בשחרית.</b> מאימתי קורין את שמע בשחרית:</span>
+            <span><b>משעת צאת הכוכבים.</b> שהוא גמר ביאת השמש כדיליף לקמן (עמוד ב):</span></div>
+              <div class="side tos"><span id="t1"><b>מאימתי קורין וכו׳.</b> פי׳ רש״י ואנן היכי קרינן מבעוד יום ואין אנו ממתינין לצאת הכוכבים כדמפרש בגמרא על כן פירש רש״י שקריאת שמע שעל המטה עיקר והוא לאחר צאת הכוכבים. והכי איתא בירושלמי אם קרא קודם לכן לא יצא ואם כן למה אנו מתפללין קריאת שמע בבית הכנסת כדי לעמוד בתפלה מתוך דברי תורה.</span> תימא לפירושו והלא אין העולם רגילין לקרות סמוך לשכיבה אלא פרשה ראשונה (לקמן ברכות דף ס:) ואם כן שלש פרשיות היה לו לקרות. ועוד קשה דצריך לברך בקריאת שמע שתים לפניה ושתים לאחריה בערבית. ועוד דאותה קריאת שמע סמוך למטה אינה אלא בשביל המזיקין כדאמר בסמוך (דף ה.) ואם תלמיד חכם הוא אינו צריך. ועוד קשה דא״כ פסקינן כרבי יהושע בן לוי דאמר תפלות באמצע תקנום פי׳ באמצע בין שני קריאת שמע בין קריאת שמע של שחרית ובין קריאת שמע של ערבית. ואנן קיי״ל כר׳ יוחנן דאמר לקמן (ברכות דף ד:) איזהו בן העולם הבא זה הסומך גאולה של ערבית לתפלה. לכן פי׳ ר״ת דאדרבה קריאת שמע של בית הכנסת עיקר. ואם תאמר היאך אנו קורין כל כך מבעוד יום. ויש לומר דקיימא לן כרבי יהודה דאמר בפרק תפלת השחר (ברכות דף כו.) דזמן תפלת מנחה עד פלג המנחה דהיינו אחד עשר שעות פחות רביע ומיד כשיכלה זמן המנחה מתחיל זמן ערבית. ואם תאמר היאך אנו מתפללין תפלת מנחה סמוך לחשכה ואפילו לאחר פלג המנחה. יש לומר דקיימא לן כרבנן דאמרי זמן תפלת המנחה עד הערב ואמרינן לקמן (ברכות דף כז.) השתא דלא אתמר הלכתא לא כמר ולא כמר דעבד כמר עבד ודעבד כמר עבד. מכל מקום קשיא דהוי כתרי קולי דסתרן אהדדי.</div>
+              <div class="gem">
+                <span role="button" tabindex="0" data-en="From when do we recite the Shema in the evening?" data-on="t1" data-by="Tosafos discusses this"><span class="word">מאימתי</span>קורין את שמע בערבין</span>
+                <span role="button" tabindex="0" data-en="From the hour the Kohanim go in to eat their terumah," data-on="r1" data-by="Rashi explains this">משעה שהכהנים נכנסים לאכול בתרומתן</span>
+                <span role="button" tabindex="0" data-en="until the end of the first watch of the night." data-on="r2" data-by="Rashi explains this">עד סוף האשמורה הראשונה</span>
+                <span role="button" tabindex="0" data-en="These are the words of Rabbi Eliezer.">דברי ר׳ אליעזר</span>
+                <span role="button" tabindex="0" data-en="The Sages say: until midnight.">וחכמים אומרים עד חצות</span>
+                <span role="button" tabindex="0" data-en="Rabban Gamliel says: until the first light of dawn." data-on="r3" data-by="Rashi explains this">רבן גמליאל אומר עד שיעלה עמוד השחר</span>
+                <span role="button" tabindex="0" data-en="It once happened that his sons came home from a wedding feast.">מעשה ובאו בניו מבית המשתה</span>
+                <span role="button" tabindex="0" data-en="They told him: We have not recited the Shema.">אמרו לו לא קרינו את שמע</span>
+                <span role="button" tabindex="0" data-en="He told them: If dawn has not broken, you must still recite it.">אמר להם אם לא עלה עמוד השחר חייבין אתם לקרות</span>
+              </div>
+            </div>
+          </div>
+          <div class="says" id="says" role="status"></div>
         </div>
       </div>
     </div>
   </header>
+  <div class="edge" aria-hidden="true"></div>
 
-  <main class="wrap">
-    <section aria-labelledby="what">
-      <h2 id="what">What it does</h2>
-      <div class="grid">
-        <div class="card"><h3>Tzuras HaDaf</h3><p>The Vilna page, Bavli and Yerushalmi. Tap the Gemara for its translation, with its Rashi and Tosafos lit, and zoom right in.</p></div>
-        <div class="card"><h3>Reader mode</h3><p>Hold, then tap anywhere to step through the text phrase by phrase, its translation held just above it.</p></div>
-        <div class="card"><h3>Daily learning</h3><p>Daf Yomi, Mishnah Yomi, Kitzur, Rambam and your own schedules, on a luach that shows the week.</p></div>
-        <div class="card"><h3>Offline</h3><p>Download a volume and it reads, searches and cross-references with no connection at all.</p></div>
-      </div>
-      <p class="note">OpenScroll is an independent project, not affiliated with ArtScroll / Mesorah Publications. It opens the volumes your ArtScroll account owns. Link your account inside the reader. The Vilna Talmud pages are free to read.</p>
-    </section>
+  <main>
+    <div class="in" id="inside">
+      <section class="part">
+        <div>
+          <h2>Today’s learning, in one pile</h2>
+          <p>Choose what you learn: Daf Yomi, Mishnah Yomi, Kitzur, Rambam, or a schedule of your own. Each morning the day’s portions are stacked on the Today page, and the pile goes down as you finish.</p>
+          <p>Miss a day and it keeps your place. Finish a masechta and it knows that too.</p>
+        </div>
+        <picture>
+          <source srcset="today-dark.webp" media="(prefers-color-scheme: dark)">
+          <img class="phone" src="today.webp" width="780" height="1688" loading="lazy" alt="The Today page: the Hebrew date, the week, and the day’s portions as a pile of books.">
+        </picture>
+      </section>
+      <section class="part flip">
+        <div>
+          <h2>Ready for Shabbos</h2>
+          <p>Print the coming Shabbos or Yom Tov’s learning before it starts, text and notes together, typeset for paper.</p>
+          <p>Or print a year of your schedule: bookmarks to cut out and tick off, or a small book for your pocket.</p>
+        </div>
+        <div class="marks">
+          <img src="bookmark-1.webp" width="500" height="2000" loading="lazy" alt="A printed bookmark: eight weeks of Daf Yomi, a line and a box to tick for each day.">
+          <img src="bookmark-2.webp" width="500" height="2000" loading="lazy" alt="">
+        </div>
+      </section>
+    </div>
+    <section class="more"><div class="in">
+      <h2>Also inside</h2>
+      <dl>
+        <div><dt>Offline</dt><dd>Download a volume or a whole shelf. It opens, searches and follows its references with no connection.</dd></div>
+        <div><dt>Learn mode</dt><dd>A short gloss under each Hebrew and Aramaic word, taken away as you come to know it.</dd></div>
+        <div><dt>Chazarah</dt><dd>What you finished comes back for review when it is due.</dd></div>
+        <div><dt>Notes and highlights</dt><dd>Bookmarks, notes and highlights sync with your ArtScroll account, and show in its own app.</dd></div>
+        <div><dt>Learn together</dt><dd>Two people, one page. Each sees the phrase the other is on.</dd></div>
+        <div><dt>Free to start</dt><dd>The Vilna Talmud pages and an edition from Sefaria open with no account.</dd></div>
+      </dl>
+    </div></section>
   </main>
 
-  <footer class="wrap">OpenScroll · runs in the browser, and installs as an app on phones, tablets and computers: open the reader and choose Install (on iPhone and iPad: Share › Add to Home Screen).</footer>
+  <section class="get" id="download"><div class="in">
+    <h2>Download OpenScroll</h2>
+    <ul>
+      <li data-for="ios"><h3>iPhone and iPad</h3><p>From the App Store.</p><a class="btn" href="https://apps.apple.com/us/app/openscroll-torah-anywhere/id6838046442">App Store</a></li>
+      <li data-for="mac"><h3>Mac</h3><p>macOS 12 or later. Open the disk image and drag OpenScroll to Applications.</p><a class="btn" href="https://github.com/Nt-f/openscroll-app/releases/latest/download/OpenScroll-macOS.dmg">Download for Mac</a></li>
+      <li data-for="windows"><h3>Windows</h3><p>Windows 10 or later. If Windows says it does not know the app, choose More info, then Run anyway.</p><a class="btn" href="https://github.com/Nt-f/openscroll-app/releases/latest/download/OpenScroll-Setup.exe">Download for Windows</a></li>
+      <li data-for="linux"><h3>Linux</h3><p>An AppImage for 64-bit Intel and AMD. Allow it to run as a program, then open it.</p><a class="btn" href="https://github.com/Nt-f/openscroll-app/releases/latest/download/OpenScroll-x86_64.AppImage">Download for Linux</a></li>
+      <li data-for="android"><h3>Android</h3><p>An APK. Your phone will ask to allow installs from your browser. For a phone from before about 2017, take the <a href="https://github.com/Nt-f/openscroll-app/releases/latest/download/OpenScroll-armv7.apk">32-bit version</a>.</p><a class="btn" href="https://github.com/Nt-f/openscroll-app/releases/latest/download/OpenScroll-arm64.apk">Download for Android</a></li>
+      <li data-for="web"><h3>Any browser</h3><p>Nothing to install. Books you download stay readable offline.</p><a class="btn" href="/app/">Open the reader</a></li>
+    </ul>
+    <p class="fine">The Mac, Windows, Linux and Android apps update themselves from here. The App Store updates the iPhone and iPad app.</p>
+  </div></section>
+
+  <footer class="in">
+    <p>OpenScroll is an independent project, not affiliated with ArtScroll / Mesorah Publications. It opens the volumes your own ArtScroll account can read.</p>
+    <nav aria-label="Footer"><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="https://github.com/Nt-f/openscroll-app">Source code</a></nav>
+  </footer>
+
   <script>
     // Opened as an installed app (a home-screen icon from before the app
     // moved under /app/): that was the reader, so open the reader.
     if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) location.replace('/app/');
+
+    // The button at the head downloads the app for the device it is read on.
+    // An iPad calls itself a Mac, but no Mac has a touch screen.
+    (() => {
+      const ua = navigator.userAgent;
+      const mine = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios'
+        : /Android/.test(ua) ? 'android' : /Windows/.test(ua) ? 'windows' : /Mac/.test(ua) ? 'mac'
+        : /Linux/.test(ua) && !/CrOS|aarch64|armv/.test(ua) ? 'linux' : null;
+      const row = mine && document.querySelector(`[data-for=${mine}]`);
+      if (!row) return;
+      row.classList.add('yours');
+      row.parentNode.prepend(row);
+      const get = document.getElementById('get');
+      get.href = row.querySelector('.btn').href;
+      get.textContent = { ios: 'Get it on the App Store', android: 'Download for Android', windows: 'Download for Windows', mac: 'Download for Mac', linux: 'Download for Linux' }[mine];
+      const also = document.getElementById('also');
+      also.innerHTML = 'Free. <a href="#download">Other devices</a>';
+    })();
+
+    // The daf: a phrase tapped is lit with its Rashi or Tosafos, and its
+    // translation held just above it, as in the app.
+    (() => {
+      const leaf = document.querySelector('.leaf'), says = document.getElementById('says');
+      const phrases = [...document.querySelectorAll('.gem [role=button]')];
+      let lit, touched = false;
+      const show = (p) => {
+        leaf.querySelectorAll('.on').forEach((e) => e.classList.remove('on'));
+        if (lit === p) { lit = null; says.classList.remove('shown'); return; }
+        lit = p;
+        p.classList.add('on');
+        const { en, on, by } = p.dataset;
+        if (on) document.getElementById(on).classList.add('on');
+        says.textContent = en;
+        if (by) says.append(Object.assign(document.createElement('small'), { textContent: by }));
+        place();
+        says.classList.add('shown');
+      };
+      const place = () => {
+        if (!lit) return;
+        const box = leaf.getBoundingClientRect(), first = lit.getClientRects()[0];
+        const x = first.left + first.width / 2 - box.left, w = says.offsetWidth;
+        const left = Math.max(0, Math.min(box.width - w, x - w / 2));
+        says.style.left = left + 'px';
+        says.style.setProperty('--at', Math.max(18, Math.min(w - 18, x - left)) + 'px');
+        says.style.top = first.top - box.top - says.offsetHeight - 10 + 'px';
+      };
+      for (const p of phrases) {
+        p.onclick = () => { touched = true; show(p); };
+        p.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); touched = true; show(p); } };
+      }
+      addEventListener('resize', place);
+      // Once the type is in, one phrase opens by itself, to show that they do.
+      (document.fonts?.ready ?? Promise.resolve()).then(() => setTimeout(() => { if (!touched) show(phrases[5]); }, 700));
+    })();
   </script>
+  <script src="smart-banner.js" defer></script>
 </body>
 </html>

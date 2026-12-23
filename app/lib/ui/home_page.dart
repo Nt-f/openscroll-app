@@ -18,6 +18,7 @@ import 'schedule_pages.dart' show openAssignment;
 import '../state/schedules.dart';
 import '../core/seder.dart';
 import 'theme.dart';
+import 'widgets/book_cover.dart';
 import 'widgets/bookshelf.dart' show ShelfLedge, clothFor, displayReference;
 import 'widgets/common.dart';
 import 'widgets/popover.dart';
@@ -617,13 +618,19 @@ class _ContinueCard extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 14, 14),
           child: Row(
             children: [
-              // The book as it stands on the shelf, gilt head and all.
-              Container(
-                width: 26,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: Eink.enabled ? Colors.white : cloth,
-                  border: Eink.enabled ? Border.all(width: 1.5) : Border(top: BorderSide(color: _gilt, width: 3)),
+              // The book's own cover; until it is here, or where there is
+              // none, the book as it stands on the shelf, gilt head and all.
+              BookCover(
+                sku: entry.place.sku,
+                width: 48,
+                height: 68,
+                fallback: Container(
+                  width: 34,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: Eink.enabled ? Colors.white : cloth,
+                    border: Eink.enabled ? Border.all(width: 1.5) : Border(top: BorderSide(color: _gilt, width: 3)),
+                  ),
                 ),
               ),
               const SizedBox(width: 14),

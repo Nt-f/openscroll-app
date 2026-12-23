@@ -1,10 +1,12 @@
 package ink.openscroll
 
 import android.content.Intent
+import androidx.core.content.FileProvider
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -67,6 +69,23 @@ class MainActivity : FlutterActivity() {
                 result.success(contentKey())
             } catch (e: Exception) {
                 result.error("keystore", e.message, null)
+            }
+        }
+        // An APK from the site updating itself (lib/state/app_update.dart): the
+        // new one goes to Android's installer, which asks. Only that build has
+        // the provider and the permission (src/direct/AndroidManifest.xml).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "openscroll/update").setMethodCallHandler { call, result ->
+            if (call.method != "install") return@setMethodCallHandler result.notImplemented()
+            try {
+                val apk = FileProvider.getUriForFile(this, "$packageName.update", File(call.arguments as String))
+                startActivity(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(apk, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                )
+                result.success(null)
+            } catch (e: Exception) {
+                result.error("install", e.message, null)
             }
         }
         launch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "openscroll/launch").also {

@@ -199,3 +199,22 @@ on `lib/eink/`:
 - **Embedder channel** `openscroll/eink` (JSON): `refresh {full: true}` after
   each route change and every N page turns (Settings → E-ink → Full
   refresh), `mode {fast: bool}` while typing or dragging.
+
+## Releases for Windows, macOS, Linux and Android
+
+A tag `v1.2.3` builds all four and publishes them as a GitHub release with
+`latest.json` (`.github/workflows/flutter.yml`). The site's download buttons
+link to the newest release's files by name, and installed copies update
+themselves from it (`lib/state/app_update.dart`): only builds made with
+`--dart-define=OPENSCROLL_CHANNEL=direct`, never a store's.
+
+| | Packed by | Replaces itself by |
+| --- | --- | --- |
+| Windows | `windows/installer.iss` (Inno Setup, for one user) | running the new setup silently |
+| macOS | `macos/release.sh` (Developer ID, notarized, not sandboxed) | swapping the bundle once it has closed |
+| Linux | `linux/appimage.sh` | replacing the AppImage |
+| Android | two APKs, with `src/direct`'s manifest | Android's own installer |
+
+The secrets are listed at the head of the workflow. An installed copy accepts
+nothing signed by another key, so the release key and the keystore must be
+backed up.

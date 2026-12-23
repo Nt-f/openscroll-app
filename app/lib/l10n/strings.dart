@@ -399,6 +399,12 @@ abstract class S {
   String subscriptionGraceBanner(String date, String until);
   String get subscriptionSection;
   String get noSubscription;
+
+  /// Over the section that stands where Subscription does for an account that
+  /// holds nothing by subscription, and its first row when that is all of it.
+  String get ownedSection;
+  String get ownedWhole;
+  String get ownedWholeHelp;
   String subscriptionPlan(String plans);
   String subscriptionPeriodEnds(String date);
   String subscriptionEndedOn(String date);
@@ -432,6 +438,11 @@ abstract class S {
   String get updateReady;
   String get updateLater;
   String get updateRestart;
+
+  /// A new version found and not yet fetched, and the button that fetches and
+  /// installs it (Android; the desktop has it ready by itself).
+  String updateAvailable(String version);
+  String get updateInstall;
   String appVersion(String version, int build);
   String get updateChecking;
   String get updateUpToDate;
@@ -1387,6 +1398,12 @@ class SEn extends S {
   @override
   String get subscriptionSection => 'Subscription';
   @override
+  String get ownedSection => 'Your library';
+  @override
+  String get ownedWhole => 'The entire library is yours';
+  @override
+  String get ownedWholeHelp => 'Bought once. Every book opens for good, online and off, with nothing to renew.';
+  @override
   String get noSubscription => 'No subscription. Every book in your library is yours to keep, online and off.';
   @override
   String subscriptionPlan(String plans) => 'Plan: $plans';
@@ -1443,6 +1460,10 @@ class SEn extends S {
   String get updateLater => 'Later';
   @override
   String get updateRestart => 'Restart';
+  @override
+  String updateAvailable(String version) => 'OpenScroll $version is out';
+  @override
+  String get updateInstall => 'Update';
   @override
   String appVersion(String version, int build) => 'OpenScroll $version (build $build)';
   @override
@@ -2715,6 +2736,12 @@ class SHe extends S {
   @override
   String get subscriptionSection => 'מנוי';
   @override
+  String get ownedSection => 'הספרייה שלך';
+  @override
+  String get ownedWhole => 'הספרייה כולה שלך';
+  @override
+  String get ownedWholeHelp => 'נקנתה פעם אחת. כל ספר נפתח לתמיד, עם חיבור ובלעדיו, ואין מה לחדש.';
+  @override
   String get noSubscription => 'אין מנוי. כל ספר בספרייה שלך שלך לתמיד, עם חיבור ובלעדיו.';
   @override
   String subscriptionPlan(String plans) => 'תוכנית: $plans';
@@ -2771,6 +2798,10 @@ class SHe extends S {
   String get updateLater => 'אחר כך';
   @override
   String get updateRestart => 'הפעלה מחדש';
+  @override
+  String updateAvailable(String version) => 'גרסה $version של OpenScroll יצאה';
+  @override
+  String get updateInstall => 'עדכון';
   @override
   String appVersion(String version, int build) => 'OpenScroll $version (גרסת בנייה $build)';
   @override
@@ -4042,6 +4073,12 @@ class SYi extends S {
   @override
   String get subscriptionSection => 'אבאנעמענט';
   @override
+  String get ownedSection => 'דיין ביבליאטעק';
+  @override
+  String get ownedWhole => 'די גאנצע ביבליאטעק געהערט צו דיר';
+  @override
+  String get ownedWholeHelp => 'איין מאל געקויפט. יעדער ספר עפנט זיך אויף שטענדיק, מיט און אן אינטערנעט, און עס איז גארנישט דא צו באנייען.';
+  @override
   String get noSubscription => 'קיין אבאנעמענט. יעדער ספר אין דיין ביבליאטעק איז דיינער אויף שטענדיק, מיט און אן אינטערנעט.';
   @override
   String subscriptionPlan(String plans) => 'פלאן: $plans';
@@ -4098,6 +4135,10 @@ class SYi extends S {
   String get updateLater => 'שפעטער';
   @override
   String get updateRestart => 'נאכאמאל אנהייבן';
+  @override
+  String updateAvailable(String version) => 'OpenScroll $version איז ארויס';
+  @override
+  String get updateInstall => 'דערהיינטיקן';
   @override
   String appVersion(String version, int build) => 'OpenScroll $version (בויאונג $build)';
   @override

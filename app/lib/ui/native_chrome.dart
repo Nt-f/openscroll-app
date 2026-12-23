@@ -116,13 +116,22 @@ class _FallbackCupertinoLocalizations extends LocalizationsDelegate<legacy.Cuper
 
 /// A tab of the app shell's bar, for [NativeTabBar].
 class NativeTab {
-  const NativeTab({required this.label, required this.symbol, required this.selectedSymbol, this.badge});
+  const NativeTab({required this.label, required this.symbol, this.badge});
   final String label;
 
-  /// SF Symbol names, outlined and filled as the Material icons are.
-  final String symbol, selectedSymbol;
+  /// The SF Symbol's name, in its filled form: iOS fills every tab's symbol,
+  /// lit or not, and tells the lit one by its ink and the glass over it. An
+  /// outline that fills as the glass slides across shows both at once.
+  final String symbol;
   final String? badge;
 }
+
+/// A tab's symbol at the size and weight UITabBar itself gives one.
+///
+/// Zero is how the package is told to leave that to iOS. Its default is a
+/// fixed 24 points, which a symbol is not drawn at in a tab bar: the book came
+/// out some 34 points wide, thin, and down on its label.
+CNSymbol _tabSymbol(String name) => CNSymbol(name, size: 0);
 
 /// The Liquid Glass tab bar: a UITabBar floating over the page.
 class NativeTabBar extends StatelessWidget {
@@ -135,7 +144,7 @@ class NativeTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return NativeTheme(
       child: CNTabBar(
-        items: [for (final t in tabs) CNTabBarItem(label: t.label, icon: CNSymbol(t.symbol), activeIcon: CNSymbol(t.selectedSymbol), badge: t.badge)],
+        items: [for (final t in tabs) CNTabBarItem(label: t.label, icon: _tabSymbol(t.symbol), badge: t.badge)],
         currentIndex: index,
         // Ink, not the accent: over colourful content a tab bar stays
         // monochrome (HIG, Tab bars), and the shelves are all cloth.

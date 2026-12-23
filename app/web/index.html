@@ -34,6 +34,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="OpenScroll">
+  <!-- Safari's offer of the App Store app, or to open it. -->
+  <meta name="apple-itunes-app" content="app-id=6838046442">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 
   <!-- Favicon -->
@@ -68,17 +70,6 @@
     @keyframes os-loop { 0%, 40% { stroke-dashoffset: 0; } 60% { stroke-dashoffset: 1; } 85%, 100% { stroke-dashoffset: 0; } }
     @media (prefers-reduced-motion: reduce) {
       #splash .mark path, #splash .row, #splash .word { animation: none !important; opacity: 1; stroke-dashoffset: 0; } }
-    /* Install: offered once the browser says the app can be installed. */
-    #install { position: fixed; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateY(160px); transition: transform .3s ease;
-      z-index: 2147483646; display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 16px; border-radius: 999px;
-      background: #ffffff; color: #000000; border: 1px solid rgba(0,0,0,.15); font: 500 14px system-ui, sans-serif;
-      box-shadow: 0 8px 24px rgba(0,0,0,.18); max-width: calc(100vw - 32px); }
-    #install.shown { transform: none; }
-    #install button { border: 0; border-radius: 999px; padding: 8px 14px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
-    #install .go { background: #000000; color: #ffffff; }
-    #install .later { background: transparent; color: #1d1a16; opacity: .65; }
-    @media (prefers-color-scheme: dark) { #install { background: #221d18; color: #ede6d8; border-color: rgba(237,230,216,.15); }
-      #install .go { background: #e6c983; color: #000000; } #install .later { color: #ede6d8; } }
     /* A new version is ready: say so, and wait to be asked. */
     /* Pinned between both edges and centred by its own width: left: 50% with
        a -50% shift left it at most half the screen wide, so on a phone the
@@ -111,11 +102,6 @@
       if (theme === 'dark' || theme === 'light') document.getElementById('splash').classList.add(theme);
     } catch (e) {}
   </script>
-  <div id="install" role="dialog" aria-label="Install OpenScroll">
-    <span class="msg">Install OpenScroll for offline reading</span>
-    <button class="later" type="button">Not now</button>
-    <button class="go" type="button">Install</button>
-  </div>
   <div id="update" role="status" aria-live="polite">
     <span>A new version is ready</span>
     <button class="later" type="button">Later</button>
@@ -187,37 +173,8 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script src="flutter_bootstrap.js" async></script>
-  <script>
-    // Install as an app. Chrome, Edge and Android offer a real prompt; Safari
-    // on iPhone and iPad installs only from Share › Add to Home Screen, so
-    // there it says so, once. Never shown inside the installed app, and a
-    // "Not now" is remembered for a fortnight.
-    (() => {
-      const box = document.getElementById('install');
-      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-      let snoozed = 0;
-      try { snoozed = +localStorage.getItem('openscroll.install.snoozed') || 0; } catch (e) {}
-      const asked = new URLSearchParams(location.search).has('install');
-      if (standalone || (!asked && Date.now() - snoozed < 14 * 864e5)) return;
-      const hide = (snooze) => {
-        box.classList.remove('shown');
-        if (snooze) try { localStorage.setItem('openscroll.install.snoozed', String(Date.now())); } catch (e) {}
-      };
-      box.querySelector('.later').onclick = () => hide(true);
-      window.addEventListener('beforeinstallprompt', (event) => {
-        event.preventDefault();
-        box.querySelector('.go').onclick = async () => { hide(false); event.prompt(); await event.userChoice.catch(() => {}); };
-        setTimeout(() => box.classList.add('shown'), asked ? 300 : 4000);
-      });
-      window.addEventListener('appinstalled', () => hide(false));
-      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      if (ios) {
-        box.querySelector('.msg').textContent = 'Install: tap Share, then Add to Home Screen';
-        box.querySelector('.go').remove();
-        box.querySelector('.later').textContent = 'Got it';
-        setTimeout(() => box.classList.add('shown'), asked ? 300 : 4000);
-      }
-    })();
-  </script>
+  <!-- On a phone, the app instead of a home-screen copy of this page (the
+       site's own file; offline there is none, and nothing to offer). -->
+  <script src="/smart-banner.js" defer></script>
 </body>
 </html>

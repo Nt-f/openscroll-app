@@ -134,8 +134,9 @@ void main() {
       expect(find.byType(NavigationBar), findsNothing);
       var bar = tester.widget<CNTabBar>(find.byType(CNTabBar));
       expect(bar.items.map((i) => i.label), ['Today', 'Library', 'Saved', 'Settings']);
-      expect(bar.items.map((i) => i.icon?.name), ['sun.max', 'book', 'bookmark', 'gearshape']);
-      expect(bar.items.map((i) => i.activeIcon?.name), ['sun.max.fill', 'book.fill', 'bookmark.fill', 'gearshape.fill']);
+      expect(bar.items.map((i) => i.icon?.name), ['sun.max.fill', 'book.fill', 'bookmark.fill', 'gearshape.fill']);
+      // Sized by iOS, never the package's own 24 points.
+      expect(bar.items.map((i) => i.icon?.size), everyElement(0));
       expect(bar.currentIndex, 1);
       expect(bar.textDirection, TextDirection.ltr);
       // The tabs' pages scroll under the floating bar.

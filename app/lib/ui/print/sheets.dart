@@ -1,17 +1,20 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/daily_learning.dart' show hebrewParts;
 import '../../core/print_plan.dart';
 import '../../l10n/strings.dart';
+import '../theme.dart' show hebrewSerif, serif, serifFallback;
 
 /// A letter-size sheet, in points: what every printout is laid out on.
 const letterSheet = Size(612, 792);
 
 /// Ink for paper: black, and greys a printer makes cleanly.
 const ink = Color(0xFF000000);
-const inkSoft = Color(0xFF555555);
-const inkFaint = Color(0xFFB0B0B0);
-const restShade = Color(0xFFE6E6E6);
+const inkSoft = Color(0xFF444444);
+const inkFaint = Color(0xFF9A9A9A);
+const restShade = Color(0xFFEAEAEA);
 
 /// A bookmark: one strip of a sheet of three.
 const bookmarkStrip = Size(180, 720);
@@ -49,54 +52,120 @@ String _hebrewSpan(ScheduleSheetInfo info, List<ScheduleRow> rows) {
   return from == to ? from : '$from – $to';
 }
 
-/// One day: its weekday and date, the Hebrew day of the month, what is
-/// learned, and a circle to tick.
+const _serif = TextStyle(fontFamily: serif, fontFamilyFallback: serifFallback, color: ink, height: 1);
+const _hebrew = TextStyle(fontFamily: hebrewSerif, color: ink, height: 1);
+
+/// Figures all one width, so dates and dafim stand in columns.
+const _tabular = [FontFeature.tabularFigures(), FontFeature.liningFigures()];
+
+/// What is learned, as its book and the place in it: "Arachin" and "19". The
+/// book alone when there is no place at the end.
+(String, String) splitReading(String reading) {
+  final at = RegExp(r'\s(?=[^\s]*[0-9][^\s]*$)').firstMatch(reading);
+  return at == null ? (reading, '') : (reading.substring(0, at.start), reading.substring(at.end));
+}
+
+/// One day: its weekday, the day of the civil month and of the Hebrew one,
+/// what is learned, and a box to tick.
+///
+/// A month is named on its 1st and on the first row of a face, not on every
+/// row, and a book is in bold where it begins: what changes is what the eye
+/// is given to find.
 class _DayRow extends StatelessWidget {
-  const _DayRow({required this.row, required this.info, required this.size, required this.height});
+  const _DayRow({required this.row, required this.info, required this.size, required this.height, required this.first, required this.newBook});
   final ScheduleRow row;
   final ScheduleSheetInfo info;
   final double size, height;
+
+  /// The first row of its face.
+  final bool first;
+
+  /// Its book is not the day before's.
+  final bool newBook;
 
   @override
   Widget build(BuildContext context) {
     final t = context.t;
     final d = row.day;
     final hebrew = hebrewParts(info.hebrewDate(d));
-    final small = TextStyle(fontSize: size * 0.82, color: inkSoft, height: 1);
+    final before = first ? null : hebrewParts(info.hebrewDate(DateTime(d.year, d.month, d.day - 1)));
+    final small = _serif.copyWith(fontSize: size * 0.86, color: inkSoft, fontFeatures: _tabular);
+    final reading = row.reading;
+    final (book, place) = reading == null ? ('', '') : splitReading(reading);
+    final month = first || d.day == 1;
+    final hebrewMonth = first || (hebrew != null && hebrew.month != before?.month);
     return Container(
       height: height,
-      padding: EdgeInsets.symmetric(horizontal: size * 0.35),
+      padding: EdgeInsets.symmetric(horizontal: size * 0.4),
       decoration: BoxDecoration(
         color: row.rest ? restShade : null,
         // A new week: a hairline over its Sunday.
-        border: d.weekday == DateTime.sunday ? const Border(top: BorderSide(color: inkFaint, width: 0.5)) : null,
+        border: d.weekday == DateTime.sunday && !first ? const Border(top: BorderSide(color: inkFaint, width: 0.4)) : null,
       ),
       child: Row(
         children: [
-          SizedBox(width: size * 4.1, child: Text(t.weekdayShort(d.weekday), maxLines: 1, overflow: TextOverflow.clip, style: small.copyWith(fontWeight: row.rest ? FontWeight.w700 : null, color: row.rest ? ink : inkSoft))),
-          SizedBox(width: size * 3.4, child: Text('${d.day} ${t.monthShort(d.month)}', maxLines: 1, style: small)),
           SizedBox(
-            width: size * 2.2,
-            child: Text(hebrew?.day ?? '', textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: small.copyWith(fontFamily: 'FrankRuhlLibre', fontSize: size * 0.95)),
+            width: size * 4.4,
+            child: Text(t.weekdayShort(d.weekday), maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: small.copyWith(fontWeight: row.rest ? FontWeight.w700 : null, color: row.rest ? ink : inkSoft)),
           ),
-          SizedBox(width: size * 0.5),
+          SizedBox(width: size * 2.1, child: month ? Text(t.monthShort(d.month), maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: small.copyWith(fontWeight: FontWeight.w700, color: ink)) : null),
+          SizedBox(width: size * 1.3, child: Text('${d.day}', textAlign: TextAlign.right, style: small.copyWith(color: ink))),
+          SizedBox(width: size * 0.9),
           Expanded(
-            child: Text(
-              row.reading ?? '—',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: size, height: 1, color: row.reading == null ? inkFaint : ink, fontWeight: FontWeight.w600),
-            ),
+            child: reading == null
+                ? Text('—', style: _serif.copyWith(fontSize: size, color: inkFaint))
+                : Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: book, style: TextStyle(fontWeight: newBook || first ? FontWeight.w700 : FontWeight.w400)),
+                      if (place.isNotEmpty) TextSpan(text: '  $place', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _serif.copyWith(fontSize: size, fontFeatures: _tabular),
+                  ),
           ),
-          if (row.reading != null)
-            Container(
-              width: size * 0.95,
-              height: size * 0.95,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: inkSoft, width: 0.6)),
-            ),
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: hebrew?.day ?? ''),
+              if (hebrewMonth && hebrew != null) TextSpan(text: ' ${hebrew.month}', style: const TextStyle(fontWeight: FontWeight.w700, color: ink)),
+            ]),
+            textDirection: TextDirection.rtl,
+            maxLines: 1,
+            style: _hebrew.copyWith(fontSize: size * 0.95, color: inkSoft),
+          ),
+          SizedBox(width: size * 0.7),
+          Container(
+            width: size * 0.9,
+            height: size * 0.9,
+            decoration: reading == null ? null : BoxDecoration(border: Border.all(color: inkSoft, width: 0.55), borderRadius: BorderRadius.circular(size * 0.18)),
+          ),
         ],
       ),
     );
+  }
+}
+
+/// A face's days, one under another.
+class _Days extends StatelessWidget {
+  const _Days({required this.rows, required this.before, required this.info, required this.size, required this.height});
+  final List<ScheduleRow> rows;
+
+  /// What was learned the day before the first of them.
+  final String? before;
+  final ScheduleSheetInfo info;
+  final double size, height;
+
+  @override
+  Widget build(BuildContext context) {
+    var last = before;
+    final out = <Widget>[];
+    for (final (i, r) in rows.indexed) {
+      final reading = r.reading;
+      final fresh = reading != null && (last == null || splitReading(last).$1 != splitReading(reading).$1);
+      if (reading != null) last = reading;
+      out.add(_DayRow(row: r, info: info, size: size, height: height, first: i == 0, newBook: fresh));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
   }
 }
 
@@ -135,32 +204,49 @@ class _DashPainter extends CustomPainter {
 
 /// One bookmark: the schedule's name at the head, then its days.
 class BookmarkStrip extends StatelessWidget {
-  const BookmarkStrip({super.key, required this.info, required this.rows, required this.index, required this.count});
+  const BookmarkStrip({super.key, required this.info, required this.rows, required this.index, required this.count, required this.fill, this.before});
   final ScheduleSheetInfo info;
   final List<ScheduleRow> rows;
   final int index, count;
 
+  /// Days on the fullest of the strips: every strip's rows are as high as
+  /// lets that one fill its length, so all of them are cut alike.
+  final int fill;
+  final String? before;
+
+  static const _head = 62.0, _foot = 14.0;
+
   @override
   Widget build(BuildContext context) {
-    const rowHeight = 10.2, size = 7.0;
+    final height = (bookmarkStrip.height - 20 - _head - _foot) / fill;
     return SizedBox.fromSize(
       size: bookmarkStrip,
       child: _CutFrame(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+          padding: const EdgeInsets.all(10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(info.title, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: ink, height: 1.15)),
-              const SizedBox(height: 2),
-              Text(_span(context.t, rows), textAlign: TextAlign.center, style: const TextStyle(fontSize: 7, color: inkSoft)),
-              Text(_hebrewSpan(info, rows), textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 8, color: inkSoft, fontFamily: 'FrankRuhlLibre')),
-              const SizedBox(height: 4),
-              Container(height: 0.8, color: ink),
-              const SizedBox(height: 2),
-              for (final r in rows) _DayRow(row: r, info: info, size: size, height: rowHeight),
+              SizedBox(
+                height: _head,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    // One line, drawn smaller when the name is long.
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(info.title, style: _serif.copyWith(fontSize: 14, fontWeight: FontWeight.w700))),
+                    const SizedBox(height: 6),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(_hebrewSpan(info, rows), textDirection: TextDirection.rtl, style: _hebrew.copyWith(fontSize: 9.5))),
+                    const SizedBox(height: 4),
+                    Text(_span(context.t, rows), style: _serif.copyWith(fontSize: 7.5, color: inkSoft)),
+                    const SizedBox(height: 7),
+                    Container(height: 0.9, color: ink),
+                    const SizedBox(height: 3),
+                  ],
+                ),
+              ),
+              _Days(rows: rows, before: before, info: info, size: 7.4, height: height),
               const Spacer(),
-              Text('${index + 1} / $count', textAlign: TextAlign.center, style: const TextStyle(fontSize: 6, color: inkFaint)),
+              Text('${index + 1} / $count', textAlign: TextAlign.center, style: _serif.copyWith(fontSize: 6.5, color: inkSoft)),
             ],
           ),
         ),
@@ -193,7 +279,7 @@ class BookmarkSheet extends StatelessWidget {
       );
 }
 
-/// The mini book's cover.
+/// The mini book's cover: a title page, in a double rule.
 class MiniCover extends StatelessWidget {
   const MiniCover({super.key, required this.info, required this.rows});
   final ScheduleSheetInfo info;
@@ -201,50 +287,81 @@ class MiniCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(width: 40, height: 1.2, color: ink),
-            const SizedBox(height: 16),
-            Text(info.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink, height: 1.15)),
-            const SizedBox(height: 12),
-            Text(_hebrewSpan(info, rows), textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 15, color: ink, fontFamily: 'FrankRuhlLibre')),
-            const SizedBox(height: 4),
-            Text(_span(context.t, rows), textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: inkSoft)),
-            const SizedBox(height: 16),
-            Container(width: 40, height: 1.2, color: ink),
-          ],
+        padding: const EdgeInsets.all(20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(border: Border.all(color: ink, width: 1.6)),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Container(
+              decoration: BoxDecoration(border: Border.all(color: ink, width: 0.5)),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 30),
+              child: Column(
+                children: [
+                  const Spacer(flex: 3),
+                  Text(info.title, textAlign: TextAlign.center, style: _serif.copyWith(fontSize: 25, fontWeight: FontWeight.w700, height: 1.15)),
+                  const SizedBox(height: 14),
+                  Container(width: 40, height: 1, color: ink),
+                  const SizedBox(height: 14),
+                  Text(_hebrewSpan(info, rows), textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: _hebrew.copyWith(fontSize: 15, height: 1.3)),
+                  const SizedBox(height: 5),
+                  Text(_span(context.t, rows), textAlign: TextAlign.center, style: _serif.copyWith(fontSize: 10, color: inkSoft)),
+                  const Spacer(flex: 4),
+                  Text('OpenScroll', style: _serif.copyWith(fontSize: 8, color: inkSoft)),
+                ],
+              ),
+            ),
+          ),
         ),
       );
 }
 
 /// One page of the mini book's days.
 class MiniDays extends StatelessWidget {
-  const MiniDays({super.key, required this.info, required this.rows, required this.page});
+  const MiniDays({super.key, required this.info, required this.rows, required this.page, required this.fill, this.before});
   final ScheduleSheetInfo info;
   final List<ScheduleRow> rows;
   final int page;
 
+  /// As for a [BookmarkStrip].
+  final int fill;
+  final String? before;
+
+  static const _head = 34.0, _foot = 18.0;
+
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SizedBox(
+              height: _head,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(child: Text(_span(context.t, rows), style: _serif.copyWith(fontSize: 11, fontWeight: FontWeight.w700))),
+                      Text(_hebrewSpan(info, rows), textDirection: TextDirection.rtl, style: _hebrew.copyWith(fontSize: 11, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Container(height: 0.9, color: ink),
+                  const SizedBox(height: 4),
+                ],
+              ),
+            ),
+            _Days(rows: rows, before: before, info: info, size: 8.4, height: (miniPage.height - 32 - _head - _foot) / fill),
+            const Spacer(),
             Row(
               children: [
-                Expanded(child: Text(info.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 7.5, color: inkSoft, letterSpacing: 0.6, fontWeight: FontWeight.w700))),
-                Text(_hebrewSpan(info, rows), textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 9, color: ink, fontFamily: 'FrankRuhlLibre')),
+                Expanded(child: Text(info.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _serif.copyWith(fontSize: 7, color: inkSoft))),
+                Text('$page', style: _serif.copyWith(fontSize: 8, color: ink)),
               ],
             ),
-            Text(_span(context.t, rows), style: const TextStyle(fontSize: 7, color: inkSoft)),
-            const SizedBox(height: 4),
-            Container(height: 0.8, color: ink),
-            const SizedBox(height: 2),
-            for (final r in rows) _DayRow(row: r, info: info, size: 8, height: 10.8),
-            const Spacer(),
-            Text('$page', textAlign: TextAlign.center, style: const TextStyle(fontSize: 7, color: inkSoft)),
           ],
         ),
       );
@@ -276,15 +393,18 @@ class MiniSheet extends StatelessWidget {
 /// The schedule as letter sheets: bookmarks, three to a sheet, or a mini
 /// book, a cover then a page a month or so, four to a sheet.
 List<Widget> scheduleSheets(ScheduleSheetInfo info, List<ScheduleRow> rows, {required bool bookmark}) {
+  final faces = pagesOf(rows, bookmark ? bookmarkRows : miniRows);
+  if (faces.isEmpty) return const [];
+  final fill = faces.map((f) => f.length).reduce(math.max);
+  // The reading before each face's first, to know a book that begins there.
+  String? before(int i) => i == 0 ? null : faces.take(i).expand((f) => f).map((r) => r.reading).nonNulls.lastOrNull;
   if (bookmark) {
-    final faces = pagesOf(rows, bookmarkRows);
-    final strips = [for (var i = 0; i < faces.length; i++) BookmarkStrip(info: info, rows: faces[i], index: i, count: faces.length)];
+    final strips = [for (var i = 0; i < faces.length; i++) BookmarkStrip(info: info, rows: faces[i], index: i, count: faces.length, fill: fill, before: before(i))];
     return [for (var i = 0; i < strips.length; i += 3) BookmarkSheet(strips: strips.sublist(i, (i + 3).clamp(0, strips.length)))];
   }
-  final faces = pagesOf(rows, miniRows);
   final pages = <Widget>[
     MiniCover(info: info, rows: rows),
-    for (var i = 0; i < faces.length; i++) MiniDays(info: info, rows: faces[i], page: i + 1),
+    for (var i = 0; i < faces.length; i++) MiniDays(info: info, rows: faces[i], page: i + 1, fill: fill, before: before(i)),
   ];
   return [for (var i = 0; i < pages.length; i += 4) MiniSheet(pages: pages.sublist(i, (i + 4).clamp(0, pages.length)))];
 }

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoDatePicker, CupertinoDatePickerMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../eink/eink_theme.dart';
 import '../eink/progress.dart';
@@ -18,6 +19,7 @@ import '../l10n/learn_strings.dart';
 import '../state/learn.dart';
 import '../state/reminder_service.dart';
 import '../state/schedules.dart';
+import '../state/app_update.dart';
 import '../state/session.dart';
 import '../state/ownership.dart';
 import '../state/settings.dart';
@@ -29,6 +31,7 @@ import 'reader/daf_toggles.dart';
 import 'native_chrome.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
+import 'widgets/skeleton.dart';
 import 'widgets/sync_status.dart';
 import 'widgets/menus.dart';
 import 'widgets/popover.dart' show rectOf;
@@ -47,312 +50,413 @@ class SettingsPage extends StatelessWidget {
     final paper = Paper.of(context);
     void set(void Function(Settings s) f) => settings.update(f);
 
-    return SafeArea(
-      bottom: false,
-      child: PageBody(
-        maxWidth: 680,
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.only(top: MediaQuery.sizeOf(context).width < 600 ? 18 : 28),
-              child: Text(context.t.settings, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+    final sections = [
+      _Section('account', Icons.person_outline, context.t.artscrollAccount, [
+        const _AccountCard(),
+        // For a linked account, its subscription's cycle; or, bought whole,
+        // that it is (state/ownership.dart).
+        if (context.watch<Session>().linked)
+          if (context.select<Ownership?, bool>((o) => o?.ownsLibrary ?? false)) ...[
+            _Label(context.t.ownedSection),
+            _Group([
+              _Row(title: context.t.ownedWhole, help: context.t.ownedWholeHelp, trailing: Icon(Icons.verified_outlined, color: paper.accent)),
+            ]),
+          ] else ...[
+            _Label(context.t.subscriptionSection),
+            const _SubscriptionCard(),
+          ],
+      ]),
+      _Section('appearance', Icons.palette_outlined, context.t.appearance, [_Group([
+          // Titled in all three languages, so it can be found whichever
+          // the interface is in; each choice is named in its own language.
+          _ChoiceRow<UiLanguage>(
+            title: context.t.languageRow,
+            value: settings.uiLanguage,
+            options: {
+              UiLanguage.system: context.t.languageSystem,
+              UiLanguage.english: 'English',
+              UiLanguage.hebrew: 'עברית',
+              UiLanguage.yiddish: 'ייִדיש',
+            },
+            onChanged: (v) => set((s) => s.uiLanguage = v),
+          ),
+          // E-ink has one look: black on white.
+          if (!Eink.enabled)
+          _ChoiceRow<AppTheme>(
+            title: context.t.theme,
+            value: settings.theme,
+            options: {
+              AppTheme.system: context.t.themeAuto,
+              AppTheme.light: context.t.themeLight,
+              AppTheme.dark: context.t.themeDark,
+              AppTheme.custom: context.t.themeCustom,
+            },
+            onChanged: (v) => set((s) => s.theme = v),
+          ),
+          if (settings.theme == AppTheme.custom && !Eink.enabled) const _CustomColours(),
+          // The iOS app only, and only where there is glass to give up.
+          if (NativeChrome.liquidGlass && !Eink.enabled)
+            _SwitchRow(context.t.nativeChrome, settings.nativeChrome, (v) => set((s) => s.nativeChrome = v), help: context.t.nativeChromeHelp),
+          _ChoiceRow<ReadingLook>(
+            title: context.t.readingStyle,
+            value: settings.look,
+            options: {ReadingLook.print: context.t.print, ReadingLook.modern: context.t.modern},
+            help: context.t.readingStyleHelp,
+            onChanged: (v) => set((s) => s.look = v),
+          ),
+          // Warmth tints the light paper only; night has one palette, and
+          // a custom page is exactly the colour picked.
+          if (Theme.of(context).brightness == Brightness.light && settings.theme != AppTheme.custom && !Eink.enabled)
+            _SliderRow(
+              title: context.t.paperWarmth,
+              value: settings.warmth,
+              min: 0,
+              max: 1,
+              display: settings.warmth == 0 ? context.t.cool : (settings.warmth >= 0.95 ? context.t.ember : '${(settings.warmth * 100).round()}%'),
+              onChanged: (v) => set((s) => s.warmth = (v * 20).round() / 20),
+            ),
+          if (!Eink.enabled)
+          _Row(
+            title: context.t.highlight,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final c in highlights)
+                  Semantics(
+                    button: true,
+                    selected: settings.highlightColor == c,
+                    label: context.t.highlightColour,
+                    child: InkResponse(
+                      onTap: () => set((s) => s.highlightColor = c),
+                      radius: 22,
+                      child: Padding(
+                        padding: const EdgeInsets.all(5),
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: settings.highlightColor == c ? paper.fg : paper.border,
+                              width: settings.highlightColor == c ? 2.5 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-          // On a Kindle the device's own interface may be stopped while
-          // the app runs: this is the way back to it.
-          if (Eink.enabled)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: _Group([
-                  _Row(
-                    title: context.t.exitApp,
-                    help: context.t.exitAppHelp,
-                    trailing: const Icon(Icons.logout),
-                    onTap: () => SystemNavigator.pop(),
-                  ),
-                ]),
-              ),
+        ])]),
+      _Section('text', Icons.text_fields, context.t.text, [_Group([
+          _Row(title: context.t.size, trailing: const TextSizeStepper()),
+          _SliderRow(
+            title: context.t.lineSpacing,
+            value: settings.lineHeight,
+            min: 1.3,
+            max: 2.2,
+            display: settings.lineHeight.toStringAsFixed(1),
+            onChanged: (v) => set((s) => s.lineHeight = (v * 10).round() / 10),
+          ),
+          _SliderRow(
+            title: context.t.columnWidth,
+            value: settings.columnWidth,
+            min: Settings.columnRange.$1,
+            max: Settings.columnRange.$2,
+            display: '${settings.columnWidth.round()}',
+            onChanged: (v) => set((s) => s.columnWidth = (v / 20).round() * 20),
+          ),
+          _SwitchRow(context.t.justify, settings.justify, (v) => set((s) => s.justify = v)),
+          _SwitchRow(context.t.boldQuoted, settings.bold, (v) => set((s) => s.bold = v)),
+          _SwitchRow(context.t.italics, settings.italics, (v) => set((s) => s.italics = v)),
+          _SwitchRow(context.t.footnoteMarkers, settings.footnotes, (v) => set((s) => s.footnotes = v)),
+          _SwitchRow(
+            context.t.notesUnderPassage,
+            settings.inlineNotes,
+            (v) => set((s) => s.inlineNotes = v),
+            help: context.t.notesUnderPassageHelp,
+          ),
+          _SwitchRow(context.t.citations, settings.sourceLinks, (v) => set((s) => s.sourceLinks = v)),
+          _SwitchRow(context.t.editorialIntros, settings.showIntros, (v) => set((s) => s.showIntros = v)),
+          _SwitchRow(context.t.ruleBetween, settings.translationSeparator, (v) => set((s) => s.translationSeparator = v)),
+          _SwitchRow(
+            context.t.statementBreakdown,
+            settings.statementBreakdown,
+            (v) => set((s) => s.statementBreakdown = v),
+            help: context.t.statementBreakdownHelp,
+          ),
+          if (settings.statementBreakdown) const _StatementColours(),
+          _ChoiceRow<SubnoteMode>(
+            title: context.t.subnotesTitle,
+            value: settings.subnotes,
+            options: {for (final m in SubnoteMode.values) m: context.t.subnoteMode(m)},
+            help: context.t.subnotesHelp,
+            onChanged: (v) => set((s) => s.subnotes = v),
+          ),
+        ])]),
+      // The traditional page's interactive layer. Settings has no daf
+      // open, so it lists every commentary and apparatus each Talmud
+      // prints; the reader's own sheet lists only the daf's.
+      _Section('page', Icons.article_outlined, context.t.onThePage, [_Group([
+          _SwitchRow(
+            context.t.dafLightCommentaries,
+            settings.dafLightCommentaries,
+            (v) => set((s) => s.dafLightCommentaries = v),
+            help: context.t.dafTogglesHelp,
+          ),
+          _SwitchRow(context.t.dafShowMarginNotes, settings.dafMarginNotes, (v) => set((s) => s.dafMarginNotes = v)),
+          _SwitchRow(context.t.wholeAmud, settings.wholeAmud, (v) => set((s) => s.wholeAmud = v), help: context.t.wholeAmudHelp),
+          for (final MapEntry(key: shelf, value: kinds) in dafCatalogue.entries)
+            ExpansionTile(
+              title: Text(context.t.dafShelfName(shelf), style: const TextStyle(fontSize: 15.5)),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 12, 12),
+              children: [DafPageToggles(shelf: shelf, comments: kinds.comments, notes: kinds.notes, heading: false, masters: false)],
             ),
-          SliverToBoxAdapter(child: _Label(context.t.artscrollAccount)),
-          const SliverToBoxAdapter(child: _AccountCard()),
-          // The subscription's cycle, for a linked account (state/ownership.dart).
-          if (context.watch<Session>().linked) ...[
-            SliverToBoxAdapter(child: _Label(context.t.subscriptionSection)),
-            const SliverToBoxAdapter(child: _SubscriptionCard()),
-          ],
-          SliverToBoxAdapter(child: _Label(context.t.appearance)),
-          SliverToBoxAdapter(
-            child: _Group([
-              // Titled in all three languages, so it can be found whichever
-              // the interface is in; each choice is named in its own language.
-              _ChoiceRow<UiLanguage>(
-                title: context.t.languageRow,
-                value: settings.uiLanguage,
-                options: {
-                  UiLanguage.system: context.t.languageSystem,
-                  UiLanguage.english: 'English',
-                  UiLanguage.hebrew: 'עברית',
-                  UiLanguage.yiddish: 'ייִדיש',
-                },
-                onChanged: (v) => set((s) => s.uiLanguage = v),
+        ])]),
+      _Section('reading', Icons.menu_book_outlined, context.t.reading, [_Group([
+          _ChoiceRow<OpenReferencesIn>(
+            title: context.t.citationsOpenIn,
+            value: settings.openReferencesIn,
+            options: {OpenReferencesIn.preview: context.t.preview, OpenReferencesIn.reader: context.t.reader},
+            help: context.t.citationsHelp,
+            onChanged: (v) => set((s) => s.openReferencesIn = v),
+          ),
+          _SwitchRow(context.t.translationTooltip, settings.translationCard, (v) => set((s) => s.translationCard = v)),
+          _SwitchRow(context.t.sefariaPreviews, settings.fetchSefaria, (v) => set((s) => s.fetchSefaria = v), help: context.t.sefariaHelp),
+          _SwitchRow(context.t.celebrateDay, settings.celebrateFinish, (v) => set((s) => s.celebrateFinish = v)),
+          _SwitchRow(context.t.celebrateSiyum, settings.celebrateSiyum, (v) => set((s) => s.celebrateSiyum = v)),
+          _Row(
+            title: context.t.chazarahPlans,
+            trailing: Icon(Icons.chevron_right, color: paper.muted),
+            onTap: () => GoRouter.of(context).push('/chazarah'),
+          ),
+          _Row(
+            title: context.t.stats,
+            trailing: Icon(Icons.chevron_right, color: paper.muted),
+            onTap: () => GoRouter.of(context).push('/stats'),
+          ),
+        ])]),
+      // Android and iOS: the web and the desktop schedule none (ReminderService).
+      if (ReminderService.supported) _Section('reminders', Icons.notifications_none, context.t.reminders, const [_Reminders()]),
+      _Section('storage', Icons.offline_pin_outlined, context.t.storage, [_Group([
+          _Row(
+            title: context.t.onThisDevice,
+            trailing: Icon(Icons.chevron_right, color: paper.muted),
+            onTap: () => GoRouter.of(context).push('/downloads'),
+          ),
+          // No Wi-Fi-only choice: nothing in the app can tell Wi-Fi from
+          // mobile data yet (no connectivity package).
+          _ChoiceRow<int>(
+            title: context.t.prefetchTitle,
+            value: settings.prefetchDays,
+            options: {for (final n in Settings.prefetchChoices) n: n == 0 ? context.t.off : context.t.nextDays(n)},
+            help: context.t.prefetchHelp,
+            onChanged: (v) => set((s) => s.prefetchDays = v),
+          ),
+          _SwitchRow(
+            context.t.checkUpdatesOnLaunch,
+            settings.checkUpdates,
+            (v) => set((s) => s.checkUpdates = v),
+            help: context.t.checkUpdatesHelp,
+          ),
+          if (settings.checkUpdates)
+            _SwitchRow(
+              context.t.autoUpdate,
+              settings.autoUpdate,
+              (v) => set((s) => s.autoUpdate = v),
+              help: context.t.autoUpdateHelp,
+            ),
+          _SwitchRow(
+            context.t.keepPagesRead,
+            settings.keepReading,
+            (v) => set((s) => s.keepReading = v),
+            help: keepReadingLine(context, settings),
+          ),
+          if (settings.keepReading)
+            _ChoiceRow<int>(
+              title: context.t.readingLimit,
+              value: settings.readingLimitMb,
+              options: {for (final mb in Settings.readingLimitChoices) mb: readingLimitLabel(context, mb)},
+              onChanged: (v) => set((s) => s.readingLimitMb = v),
+            ),
+        ])]),
+      _Section('learn', Icons.school_outlined, context.lt.title, const [_LearnSection()]),
+      if (!kIsWeb)
+        _Section('eink', Icons.chrome_reader_mode_outlined, context.t.einkSection, [
+          _Group([
+            // The Kindle launcher turns it on itself; elsewhere it is a
+            // preference, read at start-up.
+            if (!Eink.fromEnvironment)
+              _SwitchRow(context.t.einkMode, settings.einkPreferred, (v) => set((s) => s.einkPreferred = v), help: context.t.einkModeHelp),
+            if (Eink.enabled)
+              _ChoiceRow<int>(
+                title: context.t.einkRefresh,
+                value: settings.einkRefreshEvery,
+                options: {for (final n in Settings.einkRefreshChoices) n: n == 0 ? context.t.off : context.t.everyTurns(n)},
+                help: context.t.einkRefreshHelp,
+                onChanged: (v) => set((s) => s.einkRefreshEvery = v),
               ),
-              // E-ink has one look: black on white.
-              if (!Eink.enabled)
-              _ChoiceRow<AppTheme>(
-                title: context.t.theme,
-                value: settings.theme,
-                options: {
-                  AppTheme.system: context.t.themeAuto,
-                  AppTheme.light: context.t.themeLight,
-                  AppTheme.dark: context.t.themeDark,
-                  AppTheme.custom: context.t.themeCustom,
-                },
-                onChanged: (v) => set((s) => s.theme = v),
+          ]),
+          // The Kindle build's version and its updates.
+          if (context.watch<KindleUpdate?>() case final update?) _KindleUpdateGroup(update: update),
+        ]),
+      if (Transport.isWeb) _Section('proxy', Icons.dns_outlined, context.t.proxy, const [_ProxyCard()]),
+      _Section('about', Icons.info_outline, context.t.about, [_Group([
+          _Row(
+            title: 'OpenScroll',
+            help: context.t.aboutText,
+          ),
+            if (context.watch<AppUpdate?>() != null) const _AppUpdateRow(),
+          _Row(
+            title: context.t.licenses,
+            trailing: Icon(Icons.chevron_right, color: paper.muted),
+            onTap: () => showLicensePage(context: context, applicationName: 'OpenScroll'),
+          ),
+        ])]),
+    ];
+
+    final title = Text(context.t.settings, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700));
+    return SafeArea(
+      bottom: false,
+      child: LayoutBuilder(
+        // By the page's own width, not the window's: beside the rail.
+        builder: (context, box) => box.maxWidth >= _SettingsPanes.least
+            ? _SettingsPanes(title: title, sections: sections)
+            : PageBody(
+                maxWidth: 680,
+                slivers: [
+                  SliverToBoxAdapter(child: Padding(padding: EdgeInsets.only(top: MediaQuery.sizeOf(context).width < 600 ? 18 : 28), child: title)),
+                  // On a Kindle the device's own interface may be stopped while
+                  // the app runs: this is the way back to it.
+                  if (Eink.enabled)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: _Group([
+                          _Row(
+                            title: context.t.exitApp,
+                            help: context.t.exitAppHelp,
+                            trailing: const Icon(Icons.logout),
+                            onTap: () => SystemNavigator.pop(),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  for (final s in sections) ...[
+                    SliverToBoxAdapter(child: _Label(s.title)),
+                    for (final w in s.children) SliverToBoxAdapter(child: w),
+                  ],
+                ],
               ),
-              if (settings.theme == AppTheme.custom && !Eink.enabled) const _CustomColours(),
-              // The iOS app only, and only where there is glass to give up.
-              if (NativeChrome.liquidGlass && !Eink.enabled)
-                _SwitchRow(context.t.nativeChrome, settings.nativeChrome, (v) => set((s) => s.nativeChrome = v), help: context.t.nativeChromeHelp),
-              _ChoiceRow<ReadingLook>(
-                title: context.t.readingStyle,
-                value: settings.look,
-                options: {ReadingLook.print: context.t.print, ReadingLook.modern: context.t.modern},
-                help: context.t.readingStyleHelp,
-                onChanged: (v) => set((s) => s.look = v),
-              ),
-              // Warmth tints the light paper only; night has one palette, and
-              // a custom page is exactly the colour picked.
-              if (Theme.of(context).brightness == Brightness.light && settings.theme != AppTheme.custom && !Eink.enabled)
-                _SliderRow(
-                  title: context.t.paperWarmth,
-                  value: settings.warmth,
-                  min: 0,
-                  max: 1,
-                  display: settings.warmth == 0 ? context.t.cool : (settings.warmth >= 0.95 ? context.t.ember : '${(settings.warmth * 100).round()}%'),
-                  onChanged: (v) => set((s) => s.warmth = (v * 20).round() / 20),
-                ),
-              if (!Eink.enabled)
-              _Row(
-                title: context.t.highlight,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final c in highlights)
-                      Semantics(
+      ),
+    );
+  }
+}
+
+/// One part of the settings: a heading over its panels on a phone, a place in
+/// the list beside them on a desktop.
+class _Section {
+  const _Section(this.id, this.icon, this.title, this.children);
+  final String id, title;
+  final IconData icon;
+  final List<Widget> children;
+}
+
+/// Settings on a wide page: every section listed down the side, and the one
+/// chosen beside it, so nothing is a long scroll away and a row's control is
+/// never a screen's width from its name.
+class _SettingsPanes extends StatefulWidget {
+  const _SettingsPanes({required this.title, required this.sections});
+  final Widget title;
+  final List<_Section> sections;
+
+  /// The least width with room for both.
+  static const least = 860.0;
+  static const _list = 232.0, _pane = 680.0, _gap = 36.0, _gutter = 28.0;
+
+  /// The section last open, for coming back to.
+  static String _open = 'account';
+
+  @override
+  State<_SettingsPanes> createState() => _SettingsPanesState();
+}
+
+class _SettingsPanesState extends State<_SettingsPanes> {
+  void _choose(String id) => setState(() => _SettingsPanes._open = id);
+
+  @override
+  Widget build(BuildContext context) {
+    final paper = Paper.of(context);
+    // A section can go (a sign-out, another platform's): then the first.
+    final open = widget.sections.where((s) => s.id == _SettingsPanes._open).firstOrNull ?? widget.sections.first;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _SettingsPanes._list + _SettingsPanes._gap + _SettingsPanes._pane + _SettingsPanes._gutter * 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: _SettingsPanes._list + _SettingsPanes._gutter,
+              child: ListView(
+                primary: false,
+                padding: const EdgeInsetsDirectional.fromSTEB(_SettingsPanes._gutter, 28, 0, 32),
+                children: [
+                  Padding(padding: const EdgeInsetsDirectional.only(start: 12, bottom: 18), child: widget.title),
+                  for (final s in widget.sections)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Semantics(
                         button: true,
-                        selected: settings.highlightColor == c,
-                        label: context.t.highlightColour,
-                        child: InkResponse(
-                          onTap: () => set((s) => s.highlightColor = c),
-                          radius: 22,
-                          child: Padding(
-                            padding: const EdgeInsets.all(5),
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: Color(c),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: settings.highlightColor == c ? paper.fg : paper.border,
-                                  width: settings.highlightColor == c ? 2.5 : 1,
-                                ),
+                        selected: s.id == open.id,
+                        child: Material(
+                          color: s.id == open.id ? paper.panelStrong : Colors.transparent,
+                          borderRadius: BorderRadius.circular(Corners.control),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => _choose(s.id),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              child: Row(
+                                children: [
+                                  Icon(s.icon, size: 20, color: s.id == open.id ? paper.fg : paper.muted),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      s.title,
+                                      style: TextStyle(fontSize: 15, color: paper.fg, fontWeight: s.id == open.id ? FontWeight.w600 : FontWeight.w400),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            ]),
-          ),
-          SliverToBoxAdapter(child: _Label(context.t.text)),
-          SliverToBoxAdapter(
-            child: _Group([
-              _Row(title: context.t.size, trailing: const TextSizeStepper()),
-              _SliderRow(
-                title: context.t.lineSpacing,
-                value: settings.lineHeight,
-                min: 1.3,
-                max: 2.2,
-                display: settings.lineHeight.toStringAsFixed(1),
-                onChanged: (v) => set((s) => s.lineHeight = (v * 10).round() / 10),
-              ),
-              _SliderRow(
-                title: context.t.columnWidth,
-                value: settings.columnWidth,
-                min: Settings.columnRange.$1,
-                max: Settings.columnRange.$2,
-                display: '${settings.columnWidth.round()}',
-                onChanged: (v) => set((s) => s.columnWidth = (v / 20).round() * 20),
-              ),
-              _SwitchRow(context.t.justify, settings.justify, (v) => set((s) => s.justify = v)),
-              _SwitchRow(context.t.boldQuoted, settings.bold, (v) => set((s) => s.bold = v)),
-              _SwitchRow(context.t.italics, settings.italics, (v) => set((s) => s.italics = v)),
-              _SwitchRow(context.t.footnoteMarkers, settings.footnotes, (v) => set((s) => s.footnotes = v)),
-              _SwitchRow(
-                context.t.notesUnderPassage,
-                settings.inlineNotes,
-                (v) => set((s) => s.inlineNotes = v),
-                help: context.t.notesUnderPassageHelp,
-              ),
-              _SwitchRow(context.t.citations, settings.sourceLinks, (v) => set((s) => s.sourceLinks = v)),
-              _SwitchRow(context.t.editorialIntros, settings.showIntros, (v) => set((s) => s.showIntros = v)),
-              _SwitchRow(context.t.ruleBetween, settings.translationSeparator, (v) => set((s) => s.translationSeparator = v)),
-              _SwitchRow(
-                context.t.statementBreakdown,
-                settings.statementBreakdown,
-                (v) => set((s) => s.statementBreakdown = v),
-                help: context.t.statementBreakdownHelp,
-              ),
-              if (settings.statementBreakdown) const _StatementColours(),
-              _ChoiceRow<SubnoteMode>(
-                title: context.t.subnotesTitle,
-                value: settings.subnotes,
-                options: {for (final m in SubnoteMode.values) m: context.t.subnoteMode(m)},
-                help: context.t.subnotesHelp,
-                onChanged: (v) => set((s) => s.subnotes = v),
-              ),
-            ]),
-          ),
-          // The traditional page's interactive layer. Settings has no daf
-          // open, so it lists every commentary and apparatus each Talmud
-          // prints; the reader's own sheet lists only the daf's.
-          SliverToBoxAdapter(child: _Label(context.t.onThePage)),
-          SliverToBoxAdapter(
-            child: _Group([
-              _SwitchRow(
-                context.t.dafLightCommentaries,
-                settings.dafLightCommentaries,
-                (v) => set((s) => s.dafLightCommentaries = v),
-                help: context.t.dafTogglesHelp,
-              ),
-              _SwitchRow(context.t.dafShowMarginNotes, settings.dafMarginNotes, (v) => set((s) => s.dafMarginNotes = v)),
-              _SwitchRow(context.t.wholeAmud, settings.wholeAmud, (v) => set((s) => s.wholeAmud = v), help: context.t.wholeAmudHelp),
-              for (final MapEntry(key: shelf, value: kinds) in dafCatalogue.entries)
-                ExpansionTile(
-                  title: Text(context.t.dafShelfName(shelf), style: const TextStyle(fontSize: 15.5)),
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 12, 12),
-                  children: [DafPageToggles(shelf: shelf, comments: kinds.comments, notes: kinds.notes, heading: false, masters: false)],
-                ),
-            ]),
-          ),
-          SliverToBoxAdapter(child: _Label(context.t.reading)),
-          SliverToBoxAdapter(
-            child: _Group([
-              _ChoiceRow<OpenReferencesIn>(
-                title: context.t.citationsOpenIn,
-                value: settings.openReferencesIn,
-                options: {OpenReferencesIn.preview: context.t.preview, OpenReferencesIn.reader: context.t.reader},
-                help: context.t.citationsHelp,
-                onChanged: (v) => set((s) => s.openReferencesIn = v),
-              ),
-              _SwitchRow(context.t.translationTooltip, settings.translationCard, (v) => set((s) => s.translationCard = v)),
-              _SwitchRow(context.t.sefariaPreviews, settings.fetchSefaria, (v) => set((s) => s.fetchSefaria = v), help: context.t.sefariaHelp),
-              _SwitchRow(context.t.celebrateDay, settings.celebrateFinish, (v) => set((s) => s.celebrateFinish = v)),
-              _SwitchRow(context.t.celebrateSiyum, settings.celebrateSiyum, (v) => set((s) => s.celebrateSiyum = v)),
-              _Row(
-                title: context.t.chazarahPlans,
-                trailing: Icon(Icons.chevron_right, color: paper.muted),
-                onTap: () => GoRouter.of(context).push('/chazarah'),
-              ),
-              _Row(
-                title: context.t.stats,
-                trailing: Icon(Icons.chevron_right, color: paper.muted),
-                onTap: () => GoRouter.of(context).push('/stats'),
-              ),
-            ]),
-          ),
-          // Android and iOS: the web and the desktop schedule none (ReminderService).
-          if (ReminderService.supported) ...[SliverToBoxAdapter(child: _Label(context.t.reminders)), const SliverToBoxAdapter(child: _Reminders())],
-          SliverToBoxAdapter(child: _Label(context.t.storage)),
-          SliverToBoxAdapter(
-            child: _Group([
-              _Row(
-                title: context.t.onThisDevice,
-                trailing: Icon(Icons.chevron_right, color: paper.muted),
-                onTap: () => GoRouter.of(context).push('/downloads'),
-              ),
-              // No Wi-Fi-only choice: nothing in the app can tell Wi-Fi from
-              // mobile data yet (no connectivity package).
-              _ChoiceRow<int>(
-                title: context.t.prefetchTitle,
-                value: settings.prefetchDays,
-                options: {for (final n in Settings.prefetchChoices) n: n == 0 ? context.t.off : context.t.nextDays(n)},
-                help: context.t.prefetchHelp,
-                onChanged: (v) => set((s) => s.prefetchDays = v),
-              ),
-              _SwitchRow(
-                context.t.checkUpdatesOnLaunch,
-                settings.checkUpdates,
-                (v) => set((s) => s.checkUpdates = v),
-                help: context.t.checkUpdatesHelp,
-              ),
-              if (settings.checkUpdates)
-                _SwitchRow(
-                  context.t.autoUpdate,
-                  settings.autoUpdate,
-                  (v) => set((s) => s.autoUpdate = v),
-                  help: context.t.autoUpdateHelp,
-                ),
-              _SwitchRow(
-                context.t.keepPagesRead,
-                settings.keepReading,
-                (v) => set((s) => s.keepReading = v),
-                help: keepReadingLine(context, settings),
-              ),
-              if (settings.keepReading)
-                _ChoiceRow<int>(
-                  title: context.t.readingLimit,
-                  value: settings.readingLimitMb,
-                  options: {for (final mb in Settings.readingLimitChoices) mb: readingLimitLabel(context, mb)},
-                  onChanged: (v) => set((s) => s.readingLimitMb = v),
-                ),
-            ]),
-          ),
-          SliverToBoxAdapter(child: _Label(context.lt.title)),
-          const SliverToBoxAdapter(child: _LearnSection()),
-          if (!kIsWeb) ...[
-            SliverToBoxAdapter(child: _Label(context.t.einkSection)),
-            SliverToBoxAdapter(
-              child: _Group([
-                // The Kindle launcher turns it on itself; elsewhere it is a
-                // preference, read at start-up.
-                if (!Eink.fromEnvironment)
-                  _SwitchRow(context.t.einkMode, settings.einkPreferred, (v) => set((s) => s.einkPreferred = v), help: context.t.einkModeHelp),
-                if (Eink.enabled)
-                  _ChoiceRow<int>(
-                    title: context.t.einkRefresh,
-                    value: settings.einkRefreshEvery,
-                    options: {for (final n in Settings.einkRefreshChoices) n: n == 0 ? context.t.off : context.t.everyTurns(n)},
-                    help: context.t.einkRefreshHelp,
-                    onChanged: (v) => set((s) => s.einkRefreshEvery = v),
-                  ),
-              ]),
             ),
-            // The Kindle build's version and its updates.
-            if (context.watch<KindleUpdate?>() case final update?) SliverToBoxAdapter(child: _KindleUpdateGroup(update: update)),
+            const SizedBox(width: _SettingsPanes._gap),
+            Expanded(
+              // Each section from its own top.
+              child: ListView(
+                key: ValueKey(open.id),
+                padding: const EdgeInsetsDirectional.fromSTEB(0, 34, _SettingsPanes._gutter, 40),
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 16, bottom: 14),
+                    child: Semantics(header: true, child: Text(open.title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+                  ),
+                  ...open.children,
+                ],
+              ),
+            ),
           ],
-          if (Transport.isWeb) ...[SliverToBoxAdapter(child: _Label(context.t.proxy)), const SliverToBoxAdapter(child: _ProxyCard())],
-          SliverToBoxAdapter(child: _Label(context.t.about)),
-          SliverToBoxAdapter(
-            child: _Group([
-              _Row(
-                title: 'OpenScroll',
-                help: context.t.aboutText,
-              ),
-              _Row(
-                title: context.t.licenses,
-                trailing: Icon(Icons.chevron_right, color: paper.muted),
-                onTap: () => showLicensePage(context: context, applicationName: 'OpenScroll'),
-              ),
-            ]),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -894,21 +998,128 @@ class _AccountCardState extends State<_AccountCard> {
     if (mounted) setState(() => _busy = false);
   }
 
+  /// The fields that link an account.
+  List<Widget> _form(Session session) => [
+        Text(context.t.linkPrompt, style: TextStyle(color: Paper.of(context).muted)),
+        const SizedBox(height: 12),
+        AutofillGroup(
+          child: Column(
+            children: [
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                decoration: InputDecoration(labelText: context.t.email),
+              ),
+              TextField(
+                controller: _password,
+                obscureText: true,
+                autofillHints: const [AutofillHints.password],
+                decoration: InputDecoration(labelText: context.t.password),
+              ),
+              TextField(
+                controller: _card,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: context.t.cardNumber,
+                  helperText: context.t.cardHelp,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_error.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(_error, style: const TextStyle(color: Colors.red)),
+          ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            FilledButton(
+              onPressed: _busy ? null : () => _link(session),
+              child: _busy ? const SizedBox(width: 18, height: 18, child: Busy(strokeWidth: 2)) : Text(context.t.linkAccount),
+            ),
+            if (_showForm) TextButton(onPressed: () => setState(() => _showForm = false), child: Text(context.t.cancel)),
+          ],
+        ),
+      ];
+
+  /// What the card will show once the store has answered, at the size it will
+  /// have: the account as linked, or the form, as this device last knew it.
+  /// Only what the store says stands blank; the rest is known, and is there.
+  List<Widget> _waiting(Session session) {
+    final paper = Paper.of(context);
+    if (!session.linked) return [SkeletonPulse(child: ExcludeFocus(child: IgnorePointer(child: Opacity(opacity: 0.45, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _form(session))))))];
+    return [
+      SkeletonPulse(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.verified_user_outlined, color: paper.muted),
+                const SizedBox(width: 10),
+                const Expanded(child: SkeletonText('This Device is Currently Connected to Your ArtScroll.com Account', style: TextStyle(fontWeight: FontWeight.w600))),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // The store's own lines, which are always these (and in English).
+            for (final line in const ['This device is currently connected to', '"name@example.com"', 'on ArtScroll.com!', 'If you believe this is an error,', 'please call ArtScroll at 1-800-000-0000...000.', 'User ID: 000000'])
+              SkeletonText(line),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      const SyncStatus(),
+      const SizedBox(height: 12),
+      _actions(session, enabled: false),
+    ];
+  }
+
+  Widget _actions(Session session, {bool enabled = true}) => Wrap(
+        spacing: 8,
+        children: [
+          OutlinedButton(onPressed: enabled ? () => setState(() => _showForm = true) : null, child: Text(context.t.useDifferentAccount)),
+          TextButton(
+            onPressed: enabled
+                ? () async {
+                    context.read<SyncStore>().forgetAccount();
+                    await session.resetDevice();
+                    setState(() => _status = null);
+                  }
+                : null,
+            child: Text(context.t.signOut),
+          ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final paper = Paper.of(context);
     if (_status == null && session.state == SessionState.ready) _refresh(session);
 
+    // One card from the first look to the store's answer, never a small one
+    // that grows and pushes the page down.
+    if (session.state == SessionState.connecting) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Semantics(
+            label: context.t.connecting,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _waiting(session)),
+          ),
+        ),
+      );
+    }
     if (session.state != SessionState.ready) {
       return Card(
         child: ListTile(
-          leading: session.state == SessionState.connecting
-              ? const SizedBox(width: 22, height: 22, child: Busy(strokeWidth: 2))
-              : const Icon(Icons.cloud_off_outlined),
-          title: Text(session.state == SessionState.connecting ? context.t.connecting : context.t.notConnected),
+          leading: const Icon(Icons.cloud_off_outlined),
+          title: Text(context.t.notConnected),
           subtitle: sessionProblem(context, session).isEmpty ? null : Text(sessionProblem(context, session)),
-          trailing: session.state == SessionState.connecting ? null : TextButton(onPressed: session.connect, child: Text(context.t.retry)),
+          trailing: TextButton(onPressed: session.connect, child: Text(context.t.retry)),
         ),
       );
     }
@@ -922,7 +1133,7 @@ class _AccountCardState extends State<_AccountCard> {
             final status = snap.data;
             final children = <Widget>[];
             if (snap.connectionState != ConnectionState.done) {
-              children.add(const BusyBar());
+              children.addAll(_waiting(session));
             } else if (snap.hasError) {
               children.add(Text(context.t.accountStatusFailed(snap.error!), style: TextStyle(color: paper.muted)));
             } else if (status != null && status.connected && !_showForm) {
@@ -941,67 +1152,10 @@ class _AccountCardState extends State<_AccountCard> {
                 const SizedBox(height: 12),
                 const SyncStatus(),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton(onPressed: () => setState(() => _showForm = true), child: Text(context.t.useDifferentAccount)),
-                    TextButton(
-                      onPressed: () async {
-                        context.read<SyncStore>().forgetAccount();
-                        await session.resetDevice();
-                        setState(() => _status = null);
-                      },
-                      child: Text(context.t.signOut),
-                    ),
-                  ],
-                ),
+                _actions(session),
               ]);
             } else {
-              children.addAll([
-                Text(context.t.linkPrompt, style: TextStyle(color: paper.muted)),
-                const SizedBox(height: 12),
-                AutofillGroup(
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: InputDecoration(labelText: context.t.email),
-                      ),
-                      TextField(
-                        controller: _password,
-                        obscureText: true,
-                        autofillHints: const [AutofillHints.password],
-                        decoration: InputDecoration(labelText: context.t.password),
-                      ),
-                      TextField(
-                        controller: _card,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: context.t.cardNumber,
-                          helperText: context.t.cardHelp,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_error.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(_error, style: const TextStyle(color: Colors.red)),
-                  ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    FilledButton(
-                      onPressed: _busy ? null : () => _link(session),
-                      child: _busy ? const SizedBox(width: 18, height: 18, child: Busy(strokeWidth: 2)) : Text(context.t.linkAccount),
-                    ),
-                    if (_showForm) TextButton(onPressed: () => setState(() => _showForm = false), child: Text(context.t.cancel)),
-                  ],
-                ),
-              ]);
+              children.addAll(_form(session));
             }
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
           },
@@ -1251,6 +1405,43 @@ class _SubscriptionCardState extends State<_SubscriptionCard> {
         trailing: _checking ? const SizedBox(width: 22, height: 22, child: Busy(strokeWidth: 2)) : TextButton(onPressed: _check, child: Text(t.checkAgain)),
       ),
     ]);
+  }
+}
+
+/// A copy from the site: which version it is, and its update
+/// (state/app_update.dart).
+class _AppUpdateRow extends StatelessWidget {
+  const _AppUpdateRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final update = context.watch<AppUpdate?>();
+    if (update == null) return const SizedBox.shrink();
+    final t = context.t;
+    final found = update.state == AppUpdateState.ready || update.state == AppUpdateState.available;
+    return _Row(
+      title: t.appVersion(update.currentVersion, update.currentBuild),
+      help: switch (update.state) {
+        AppUpdateState.checking => t.updateChecking,
+        AppUpdateState.downloading => t.updateDownloading((update.progress * 100).round()),
+        AppUpdateState.ready || AppUpdateState.available => t.updateAvailable(update.availableVersion),
+        AppUpdateState.upToDate => t.updateUpToDate,
+        AppUpdateState.failed => t.updateFailed(update.error),
+        AppUpdateState.idle => update.lastCheck == null ? null : t.updateUpToDate,
+      },
+      trailing: found
+          ? FilledButton(onPressed: update.install, child: Text(update.state == AppUpdateState.ready && update.automatic ? t.updateRestart : t.updateInstall))
+          : update.busy
+              ? const SizedBox(width: 22, height: 22, child: Busy(strokeWidth: 2))
+              : TextButton(onPressed: () => update.check(manual: true), child: Text(t.checkForUpdates)),
+      // An app that cannot replace itself says so, and here is the new one.
+      below: update.state == AppUpdateState.failed
+          ? Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(onPressed: () => launchUrl(Uri.parse(AppUpdate.page), mode: LaunchMode.externalApplication), child: const Text('openscroll.ink')),
+            )
+          : null,
+    );
   }
 }
 

@@ -6,6 +6,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// The APKs from the site (.github/workflows/flutter.yml), signed with the
+// release key, which update themselves; and every other build, which does not.
+val direct = providers.gradleProperty("openscrollDirect").isPresent
+val keystore: String? = System.getenv("OPENSCROLL_KEYSTORE")
+
 android {
     namespace = "ink.openscroll"
     // flutter_local_notifications 23 (and the androidx.core it brings) is
@@ -39,11 +44,30 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("OPENSCROLL_KEYSTORE_PASSWORD")
+                keyAlias = "openscroll"
+                keyPassword = System.getenv("OPENSCROLL_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key (a developer's machine), the debug one,
+            // so `flutter run --release` works. A copy signed with one cannot
+            // be updated by a copy signed with the other.
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
+        }
+    }
+
+    if (direct) {
+        sourceSets.getByName("release") {
+            manifest.srcFile("src/direct/AndroidManifest.xml")
+            res.directories.add("src/direct/res")
         }
     }
 }

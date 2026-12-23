@@ -29,7 +29,7 @@ import '../../state/learn.dart';
 import '../../state/library.dart';
 import '../../state/ownership.dart';
 import '../widgets/menus.dart';
-import '../widgets/kindle_update_banner.dart';
+import '../widgets/update_banner.dart';
 import '../widgets/subscription_banner.dart';
 import '../../state/read_along.dart';
 import '../../state/reader.dart';
@@ -1540,7 +1540,7 @@ class _ReaderState extends State<_Reader> {
                       const TogetherBanner(),
                       // Under the bar, which already keeps clear of the notch.
                       const SubscriptionGraceBanner(safeTop: false),
-                      const KindleUpdateBanner(safeTop: false),
+                      const UpdateBanner(safeTop: false),
                       Expanded(
                         child: SelectionAnchorScope(
                           anchors: _anchors,

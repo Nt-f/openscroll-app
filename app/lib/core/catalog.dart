@@ -260,6 +260,11 @@ String languageName(String lang) => switch (lang) {
       _ => lang.isEmpty ? lang : lang[0].toUpperCase() + lang.substring(1),
     };
 
+/// The picture of a volume's cover, among the publisher's files: its SKU in
+/// small letters, as every volume in the catalogue has it. Null for a free
+/// volume, which has none.
+String? coverFile(String sku) => isFreeSku(sku) ? null : '${sku.toLowerCase()}.png';
+
 /// The free edition's `lang`, and its volumes' (core/free_texts.dart).
 const freeLang = 'free';
 bool isFreeSku(String sku) => sku.startsWith('SEF-');
@@ -325,6 +330,16 @@ class Catalog {
 
   List<String> languagesIn(String categoryId) =>
       (books.where((b) => b.category == categoryId).map((b) => b.lang).toSet().toList()..sort());
+
+  /// A volume of every book sold as part of the library, to ask an account
+  /// for: what tells one that holds the whole of it (state/ownership.dart).
+  /// Not the free edition, which is everyone's, nor the e-books, novels and
+  /// biographies sold one at a time.
+  List<String> get librarySample => [
+        for (final b in books)
+          if (b.cat1 != 'AEB' && b.lang != freeLang)
+            if (b.volumes.firstOrNull case final v?) v.sku,
+      ];
 
   CatalogBook? bookBySku(String sku) => _bySku[sku]?.$1;
 

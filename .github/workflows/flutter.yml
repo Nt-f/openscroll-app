@@ -4,6 +4,16 @@ name: Flutter app
 # are slow (two run on macOS), so they run only for a version tag (v1.2.3) or
 # when started by hand. GitHub ignores path filters for tag pushes, so a tag
 # always builds.
+#
+# A tag's Windows, macOS, Linux and Android builds are then published as a
+# GitHub release, once all of them are done: what the site's download buttons
+# link to, and what installed copies update themselves from
+# (app/lib/state/app_update.dart). Secrets, besides the App Store's below:
+#   APP_RELEASE_KEY            the key latest.json is signed with, a .pem
+#   ANDROID_KEYSTORE           the APKs' keystore, in base64
+#   ANDROID_KEYSTORE_PASSWORD  its password
+# Losing either key ends updates for the copies already installed: they accept
+# nothing signed by another. Both are kept outside GitHub too.
 on:
   push:
     branches: ['**']
@@ -60,12 +70,18 @@ jobs:
       matrix:
         include:
           - { target: web, os: ubuntu-latest, cmd: 'flutter build web --release --no-web-resources-cdn', out: build/web }
-          - { target: android, os: ubuntu-latest, cmd: 'flutter build apk --release --split-per-abi', out: build/app/outputs/flutter-apk }
-          - { target: linux, os: ubuntu-latest, cmd: 'flutter build linux --release', out: build/linux/x64/release/bundle }
-          - { target: windows, os: windows-latest, cmd: 'flutter build windows --release', out: build/windows/x64/runner/Release }
-          - { target: macos, os: xcode-27, cmd: 'flutter build macos --release', out: build/macos/Build/Products/Release }
+          - { target: android, os: ubuntu-latest, cmd: 'flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64', out: build/release }
+          # The oldest Ubuntu there is a machine for: the app runs on no older
+          # a glibc than it was linked with.
+          - { target: linux, os: ubuntu-22.04, cmd: 'flutter build linux --release', out: build/release }
+          - { target: windows, os: windows-latest, cmd: 'flutter build windows --release', out: build/release }
+          - { target: macos, os: xcode-27, cmd: 'flutter build macos --release --config-only', out: build/release }
           - { target: ios, os: xcode-27, cmd: 'flutter build ios --release --no-codesign', out: build/ios/iphoneos }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
       # The Apple builds on the iOS 27.2 SDK, as the App Store ones below.
@@ -98,8 +114,62 @@ jobs:
             ~/Library/Developer/Xcode/DerivedData/*/SourcePackages
           key: spm-${{ matrix.target }}-${{ hashFiles('app/pubspec.lock') }}
           restore-keys: spm-${{ matrix.target }}-
+      # A tag v1.2.3 is version 1.2.3; any other run keeps pubspec's version.
+      # The build number only goes up, and is what an installed copy compares.
+      # OPENSCROLL_CHANNEL=direct turns on the app's own updates: for the four
+      # that are downloaded from the site, never a store's or the web's.
+      - name: Version
+        run: |
+          version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; fi
+          build=$((GITHUB_RUN_NUMBER + 100))
+          args="--build-name=$version --build-number=$build"
+          case ${{ matrix.target }} in
+            android|linux|windows|macos) args="$args --dart-define=OPENSCROLL_CHANNEL=direct --dart-define=OPENSCROLL_VERSION=$version --dart-define=OPENSCROLL_BUILD=$build" ;;
+          esac
+          { echo "VERSION=$version"; echo "BUILD=$build"; echo "ARGS=$args"; } >> "$GITHUB_ENV"
+          mkdir -p build/release
       - run: flutter pub get
-      - run: ${{ matrix.cmd }}
+      # The release key when there is one; a fork's build takes the debug key.
+      - name: Android signing
+        if: matrix.target == 'android'
+        env: { KEYSTORE: '${{ secrets.ANDROID_KEYSTORE }}', PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
+        run: |
+          echo "ORG_GRADLE_PROJECT_openscrollDirect=true" >> "$GITHUB_ENV"
+          [ -n "$KEYSTORE" ] || { [ "$GITHUB_REF_TYPE" != tag ]; exit; }
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          { echo "OPENSCROLL_KEYSTORE=$RUNNER_TEMP/release.jks"; echo "OPENSCROLL_KEYSTORE_PASSWORD=$PASSWORD"; } >> "$GITHUB_ENV"
+      - run: ${{ matrix.cmd }} $ARGS
+      - name: Package (Android)
+        if: matrix.target == 'android'
+        run: |
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/release/OpenScroll-arm64.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk build/release/OpenScroll-armv7.apk
+      - name: Package (Linux)
+        if: matrix.target == 'linux'
+        run: linux/appimage.sh build/release/OpenScroll-x86_64.AppImage
+      # The C++ runtime goes in beside the app: not every PC has it.
+      - name: Package (Windows)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$env:SystemRoot\System32\$dll" build\windows\x64\runner\Release\ -ErrorAction Stop }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          & $iscc /Qp "/DVersion=$env:VERSION" "/DBuild=$env:BUILD" windows\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item build\windows\OpenScroll-Setup.exe build\release\
+      # Signed with the team's Developer ID in Apple's cloud and notarized, or
+      # macOS refuses to open it; outside the sandbox, so it can update itself.
+      # The key is the App Store jobs' (below), and is left out of a fork.
+      - name: Package (macOS)
+        if: matrix.target == 'macos'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: macos/release.sh build/release
       - uses: actions/upload-artifact@v4
         with:
           # The tag in the name, so builds of different versions are told apart;
@@ -107,9 +177,41 @@ jobs:
           # which artifact names refuse).
           name: openscroll-${{ matrix.target }}-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
           path: app/${{ matrix.out }}
+          if-no-files-found: error
           # A release's builds a quarter, a branch's a week: the account's
           # artifact storage filled up with superseded branch builds (v0.1.2).
           retention-days: ${{ github.ref_type == 'tag' && 90 || 7 }}
+
+  # The four downloads as a GitHub release, only when every one was built: the
+  # site links to the newest release's files by name, so one must not be
+  # missing. A machine that never came (xcode-27) is `gh run rerun --failed`.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'openscroll-*', path: parts }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_RELEASE_KEY: ${{ secrets.APP_RELEASE_KEY }}
+        run: |
+          mkdir files
+          for target in android linux windows macos; do cp parts/openscroll-$target-"$GITHUB_REF_NAME"/OpenScroll* files/; done
+          printf '%s\n' "$APP_RELEASE_KEY" > "$RUNNER_TEMP/release.pem"
+          python3 .github/release_manifest.py files "${GITHUB_REF_NAME#v}" "$((GITHUB_RUN_NUMBER + 100))" "$RUNNER_TEMP/release.pem"
+          rm -f "$RUNNER_TEMP/release.pem"
+          # A draft until every file is up: "latest" never points at half of one.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "OpenScroll ${GITHUB_REF_NAME#v}"
+          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
 
   # iOS and macOS, signed and uploaded to App Store Connect (TestFlight), for a
   # version tag or a hand-started run with "appstore" ticked. Each platform is

@@ -1,0 +1,15 @@
+<!-- Added to the APKs from the site only (build.gradle.kts, openscrollDirect):
+     they update themselves (lib/state/app_update.dart) by handing the new one
+     to Android's installer. Google Play allows neither, and updates its own. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <application>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
+        </provider>
+    </application>
+</manifest>

@@ -246,7 +246,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text(s.hexColour), findsOneWidget);
         expect(direction(tester, find.text(s.hexColour)), TextDirection.ltr);
-        await tester.enterText(find.byType(TextField), '#111111');
+        // The picker's own, over the account form still loading beneath it.
+        await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), '#111111');
         await tester.tap(find.text(s.apply));
         await tester.pump(const Duration(milliseconds: 400));
         expect(settings.customColors['fg'], 0xFF111111);
@@ -341,6 +342,9 @@ void main() {
         final heading = tester.getRect(find.text(s.dailyLearning));
         expect(card.top, lessThan(heading.top));
         expect(tester.takeException(), isNull);
+        // The book's cover, given up on with no session to ask by.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 21));
       });
     }
 

@@ -126,7 +126,8 @@ void main() {
       }
 
       final reading = PrintReading(
-        heading: 'Shabbos · Daf Yomi · Berachos 2',
+        title: 'Berachos 2',
+        occasion: 'Shabbos · Daf Yomi',
         sections: [PrintSection(file: 't-002a.xml', title: 'Berachos 2a')],
         options: settings.renderOptions(ViewMode.interlinear, inlineNotesShelf: false),
         hebrewView: false,

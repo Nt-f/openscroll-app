@@ -27,6 +27,7 @@ import 'state/settings.dart';
 import 'state/sync.dart';
 import 'state/today_feed.dart';
 import 'state/together.dart';
+import 'state/app_update.dart';
 import 'state/updates.dart';
 import 'ui/splash.dart';
 
@@ -85,6 +86,9 @@ Future<Widget> _start(SharedPreferences prefs, Settings settings) async {
     await kindleUpdate.load();
     kindleUpdate.start();
   }
+  // And the desktop's and Android's, for a copy from the site.
+  final appUpdate = await AppUpdate.fromEnvironment();
+  appUpdate?.start();
   final ownershipDriver = OwnershipDriver(ownership: ownership, session: session);
   session.onAccountChanged = () {
     library.forgetAccess();
@@ -134,6 +138,7 @@ Future<Widget> _start(SharedPreferences prefs, Settings settings) async {
       ChangeNotifierProvider.value(value: library),
       ChangeNotifierProvider.value(value: ownership),
       ChangeNotifierProvider<KindleUpdate?>.value(value: kindleUpdate),
+      ChangeNotifierProvider<AppUpdate?>.value(value: appUpdate),
       Provider.value(value: ownershipDriver),
       ChangeNotifierProvider.value(value: sync),
       Provider.value(value: syncDriver),

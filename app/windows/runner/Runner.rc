@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.openscroll" "\0"
-            VALUE "FileDescription", "openscroll" "\0"
+            VALUE "CompanyName", "OpenScroll" "\0"
+            VALUE "FileDescription", "OpenScroll" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "openscroll" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.openscroll. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 OpenScroll. All rights reserved." "\0"
             VALUE "OriginalFilename", "openscroll.exe" "\0"
-            VALUE "ProductName", "openscroll" "\0"
+            VALUE "ProductName", "OpenScroll" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

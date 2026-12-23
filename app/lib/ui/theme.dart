@@ -138,13 +138,13 @@ class Paper extends ThemeExtension<Paper> {
   Paper withHighlight(Color color) => copyWith(highlight: color);
 
   @override
-  Paper copyWith({Color? highlight}) => Paper(
+  Paper copyWith({Color? highlight, Color? muted}) => Paper(
         bg: bg,
         bgSoft: bgSoft,
         panel: panel,
         panelStrong: panelStrong,
         fg: fg,
-        muted: muted,
+        muted: muted ?? this.muted,
         border: border,
         accent: accent,
         accent2: accent2,

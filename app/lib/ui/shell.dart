@@ -9,27 +9,27 @@ import '../state/session.dart';
 import 'native_chrome.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
-import 'widgets/kindle_update_banner.dart';
 import 'widgets/subscription_banner.dart';
+import 'widgets/update_banner.dart';
 import '../l10n/strings.dart';
 
 class _Destination {
-  const _Destination(this.path, this.label, this.icon, this.selectedIcon, this.symbol, this.selectedSymbol);
+  const _Destination(this.path, this.label, this.icon, this.selectedIcon, this.symbol);
   final String path;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
 
-  /// The SF Symbols drawn by the iOS tab bar, as near the Material icons as
+  /// The SF Symbol drawn by the iOS tab bar, as near the Material icon as
   /// the system has: the sun, the open book, the bookmark, the gear.
-  final String symbol, selectedSymbol;
+  final String symbol;
 }
 
 const _destinations = [
-  _Destination('/', 'Today', Icons.wb_sunny_outlined, Icons.wb_sunny, 'sun.max', 'sun.max.fill'),
-  _Destination('/library', 'Library', Icons.auto_stories_outlined, Icons.auto_stories, 'book', 'book.fill'),
-  _Destination('/saved', 'Saved', Icons.bookmark_border, Icons.bookmark, 'bookmark', 'bookmark.fill'),
-  _Destination('/settings', 'Settings', Icons.settings_outlined, Icons.settings, 'gearshape', 'gearshape.fill'),
+  _Destination('/', 'Today', Icons.wb_sunny_outlined, Icons.wb_sunny, 'sun.max.fill'),
+  _Destination('/library', 'Library', Icons.auto_stories_outlined, Icons.auto_stories, 'book.fill'),
+  _Destination('/saved', 'Saved', Icons.bookmark_border, Icons.bookmark, 'bookmark.fill'),
+  _Destination('/settings', 'Settings', Icons.settings_outlined, Icons.settings, 'gearshape.fill'),
 ];
 
 /// The tabs' own pages, which scroll under the floating iOS tab bar. Pages
@@ -89,7 +89,7 @@ class AppShell extends StatelessWidget {
       children: [
         const _ConnectionBanner(),
         const SubscriptionGraceBanner(),
-        const KindleUpdateBanner(),
+        const UpdateBanner(),
         Expanded(child: child),
       ],
     );
@@ -143,7 +143,6 @@ class AppShell extends StatelessWidget {
               NativeTab(
                 label: _label(context, i),
                 symbol: _destinations[i].symbol,
-                selectedSymbol: _destinations[i].selectedSymbol,
                 badge: i == _library && active > 0 ? '$active' : null,
               ),
           ],

@@ -139,7 +139,6 @@ class _PrintPageState extends State<PrintPage> {
     final ownership = context.read<Ownership?>();
     final t = context.t;
     final dayName = t.weekday(item.day.weekday);
-    final heading = '$dayName · ${item.label} · ${item.reference}';
     final List<(String sku, List<PrintSection> sections)> parts;
     final Category? category;
     switch (item.entry) {
@@ -169,7 +168,8 @@ class _PrintPageState extends State<PrintPage> {
     if (sections.isEmpty) return null;
     final mode = settings.viewModeFor(category);
     return PrintReading(
-      heading: heading,
+      title: item.reference,
+      occasion: '$dayName · ${item.label}',
       sections: sections,
       options: settings.renderOptions(mode, inlineNotesShelf: category?.inlineNotes ?? false),
       hebrewView: mode == ViewMode.hebrew || mode == ViewMode.learn,

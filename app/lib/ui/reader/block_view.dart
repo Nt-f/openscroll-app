@@ -34,16 +34,20 @@ class BlockActions {
 
 /// Typography for one reading surface, derived from settings and theme.
 class ReadingStyle {
-  ReadingStyle(this.settings, this.paper, {required this.hebrewView, this.scale = 1});
+  ReadingStyle(this.settings, this.paper, {required this.hebrewView, this.scale = 1, this.printed = false});
 
   final Settings settings;
   final Paper paper;
   final bool hebrewView;
   final double scale;
 
+  /// Set for paper (ui/print): closer lines than a lit screen wants, and a
+  /// citation in plain ink, as there is nothing to tap.
+  final bool printed;
+
   double get size => 18.5 * settings.fontScale * scale;
   bool get modern => settings.look == ReadingLook.modern;
-  double get height => settings.lineHeight + (modern ? 0.1 : 0);
+  double get height => printed ? 1.46 : settings.lineHeight + (modern ? 0.1 : 0);
 
   /// Headings: the serif as printed, or the platform sans for Modern.
   TextStyle heading(double factor, {FontWeight weight = FontWeight.w700, bool italic = false}) => modern
@@ -78,7 +82,7 @@ class ReadingStyle {
     if (s & RunStyle.smaller != 0) style = style.copyWith(fontSize: (style.fontSize ?? size) * 0.72);
     if (s & RunStyle.larger != 0) style = style.copyWith(fontSize: (style.fontSize ?? size) * 1.25);
     if (s & RunStyle.lead != 0) style = style.copyWith(color: paper.accent, fontWeight: FontWeight.w700, fontFamily: base.fontFamily);
-    if (s & RunStyle.link != 0) {
+    if (s & RunStyle.link != 0 && !printed) {
       style = style.copyWith(
         color: run.refIndex == null ? Color.lerp(paper.accent, paper.muted, 0.35) : paper.accent,
         decoration: run.refIndex == null ? null : TextDecoration.underline,
@@ -1334,14 +1338,14 @@ class _NoteBodyState extends State<NoteBody> {
   Widget build(BuildContext context) {
     final s = widget.style;
     final paper = s.paper;
-    final root = s.base.copyWith(fontSize: s.size * widget.scale, height: 1.55, color: Color.lerp(paper.fg, paper.muted, 0.35));
+    final root = s.base.copyWith(fontSize: s.size * widget.scale, height: s.printed ? 1.36 : 1.55, color: s.printed ? paper.fg : Color.lerp(paper.fg, paper.muted, 0.35));
     final paragraphs = widget.note.paragraphs;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.showLabel)
           SizedBox(
-            width: s.size * 1.9,
+            width: s.size * (s.printed ? 1.45 : 1.9),
             child: Text(widget.note.label, style: root.copyWith(color: paper.accent, fontWeight: FontWeight.w700)),
           ),
         Expanded(
@@ -1368,7 +1372,7 @@ class _NoteBodyState extends State<NoteBody> {
                             ),
                       ],
                     ),
-                    textAlign: TextAlign.start,
+                    textAlign: s.printed ? s.bodyAlign : TextAlign.start,
                   ),
                 ),
             ],
