@@ -139,7 +139,8 @@ enum Tractate: String, AppEnum {
 
 @available(iOS 16.0, *)
 enum DafSide: String, AppEnum {
-  case a, b
+  case a
+  case b
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Side"
   static let caseDisplayRepresentations: [DafSide: DisplayRepresentation] = [.a: "a", .b: "b"]
 }
@@ -168,8 +169,11 @@ struct ReadingEntity: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Daily learning"
   static let defaultQuery = ReadingQuery()
 
+  // One to a line: Apple's metadata tool reads this source, and cannot read
+  // two names in one declaration.
   let id: String
-  let name, reference: String
+  let name: String
+  let reference: String
 
   var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "\(reference)") }
 }
