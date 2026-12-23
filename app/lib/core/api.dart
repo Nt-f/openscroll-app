@@ -11,8 +11,10 @@ import 'package:pointycastle/asn1.dart';
 import 'package:pointycastle/export.dart';
 
 import 'bnh.dart';
+import 'entry_codec.dart' show cipherFor;
 import 'server_search.dart';
 import 'transport.dart';
+import 'workers.dart';
 
 /// The API refused the request — a permission or account problem, as opposed
 /// to the network failing. A cache keeps serving stale content through a
@@ -80,19 +82,7 @@ class ArtScrollApi implements BnhApi {
 
   /// Decrypts a response payload: AES-256-CBC, zero IV, keyed by the device id.
   @visibleForTesting
-  String decryptPayload(String encodedB64) {
-    final key = Uint8List(32)..setRange(0, min(32, deviceId.length), utf8.encode(deviceId));
-    final cipher = PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))
-      ..init(
-        false,
-        PaddedBlockCipherParameters<ParametersWithIV<KeyParameter>, Null>(
-          ParametersWithIV(KeyParameter(key), Uint8List(16)),
-          null,
-        ),
-      );
-    final plain = cipher.process(base64.decode(encodedB64));
-    return utf8.decode(plain, allowMalformed: true);
-  }
+  String decryptPayload(String encodedB64) => _decryptPayload(encodedB64, deviceId);
 
   /// HMAC-SHA256 over the sorted, form-encoded parameters plus the secret.
   @visibleForTesting
@@ -140,14 +130,19 @@ class ArtScrollApi implements BnhApi {
     return formEncode(params.entries);
   }
 
-  Future<Map<String, dynamic>> _call(String method, [Map<String, String> extra = const {}]) async {
+  Future<_Answer> _send(String method, [Map<String, String> extra = const {}]) async {
     final response = await transport.send(
       'POST',
       '/api/',
       headers: {'content-type': 'application/x-www-form-urlencoded'},
       body: _signedForm(method, extra),
     );
-    return _parse(response.statusCode, utf8.decode(response.bodyBytes));
+    return (status: response.statusCode, body: response.bodyBytes);
+  }
+
+  Future<Map<String, dynamic>> _call(String method, [Map<String, String> extra = const {}]) async {
+    final answer = await _send(method, extra);
+    return _parse(answer.status, utf8.decode(answer.body));
   }
 
   /// An /api answer: the JSON envelope, or the error it carries.
@@ -162,17 +157,12 @@ class ArtScrollApi implements BnhApi {
     return decoded;
   }
 
-  /// The decrypted payload of an /api envelope.
-  dynamic _payload(Map<String, dynamic> result, String method) {
-    final data = result['data'];
-    if (data is! String || data.isEmpty) {
-      throw FormatException('No data in response to "$method"');
-    }
-    return jsonDecode(decryptPayload(data));
+  /// The decrypted payload of an answer; a long one (a volume's contents) is
+  /// read on a worker.
+  Future<dynamic> _decrypted(String method, [Map<String, String> extra = const {}]) async {
+    final response = await _send(method, extra);
+    return Workers.run(_readPayload, (response: response, method: method, deviceId: deviceId), weight: response.body.length);
   }
-
-  Future<dynamic> _decrypted(String method, [Map<String, String> extra = const {}]) async =>
-      _payload(await _call(method, extra), method);
 
   /// Registers this device and keeps the session token it is issued.
   Future<void> registerDevice() async {
@@ -191,33 +181,45 @@ class ArtScrollApi implements BnhApi {
   }
 
   /// One file of a volume — XML, XHTML, PDF or an image — as raw bytes.
-  Future<Uint8List> getFile(String filename) async => _unpackFile(await _decrypted('file', {'filename': filename}), filename);
+  Future<Uint8List> getFile(String filename) async => (await _fetchFile(filename, null))!;
 
-  /// The server's `date_modified` of each file it has served this session,
-  /// by name, until the store takes it with [takeServedDate] as it writes
-  /// the file. A side table rather than a new return type for [getFile]:
-  /// test doubles override [getFile] as it is, and one that never fills
-  /// this in simply leaves the date unknown, which the store already allows
-  /// for (files stored before dates were kept have none either).
-  final Map<String, String> _served = {};
+  /// The file as it came, read on a worker: decrypting and unpacking one is
+  /// milliseconds on the interface's thread, many times a second in a
+  /// download.
+  Future<Uint8List?> _fetchFile(String filename, String? since) async {
+    final response = await _send('file', _sinceParams(filename, since));
+    final file = await Workers.run(_readFile, (response: response, filename: filename, deviceId: deviceId, since: since != null), weight: response.body.length);
+    return file == null ? null : _keepServed(filename, file);
+  }
+
+  Uint8List _keepServed(String filename, _ServedFile file) {
+    _served[filename] = (date: file.date, gzip: file.gzip);
+    // Taken as each file is stored; what nobody stored is not kept for good.
+    while (_served.length > 64) {
+      _served.remove(_served.keys.first);
+    }
+    return file.bytes;
+  }
+
+  /// What came with each file served, by name, until the store takes it as
+  /// it writes the file: the server's `date_modified` ([takeServedDate]) and
+  /// the file as it was compressed ([takeServedGzip]). A side table rather
+  /// than a new return type for [getFile]: test doubles override [getFile]
+  /// as it is, and one that never fills this in simply leaves both unknown,
+  /// which the store already allows for (files stored before dates were kept
+  /// have none either).
+  final Map<String, ({String? date, Uint8List? gzip})> _served = {};
 
   /// The date the server stamped on [filename] when it last served it, once.
-  String? takeServedDate(String filename) => _served.remove(filename);
+  String? takeServedDate(String filename) => _served.remove(filename)?.date;
 
-  Uint8List _unpackFile(dynamic data, String filename) {
-    if (data is! Map) throw FormatException('Malformed file response for $filename');
-    final files = data['files'];
-    if (files is List) {
-      for (final file in files) {
-        if (file is Map && file['filename'] == filename) {
-          final gz = base64.decode(file['base64'] as String);
-          final date = file['date_modified'];
-          if (date is String && date.isNotEmpty) _served[filename] = date;
-          return Uint8List.fromList(const GZipDecoder().decodeBytes(gz));
-        }
-      }
-    }
-    throw FormatException('$filename was not in the response');
+  /// [filename] as the server compressed it, once. Asked for before
+  /// [takeServedDate], which lets go of the rest.
+  Uint8List? takeServedGzip(String filename) {
+    final held = _served[filename];
+    if (held == null) return null;
+    _served[filename] = (date: held.date, gzip: null);
+    return held.gzip;
   }
 
   /// [filename] if the server's copy changed after [since] (a date it gave
@@ -227,22 +229,12 @@ class ArtScrollApi implements BnhApi {
   /// copy's `date_modified`): an unchanged file answers `{"total":0}` — a
   /// few bytes instead of the whole file. That answer, which [getFile]
   /// would take for a missing file, means "you have it" here.
-  Future<Uint8List?> getFileIfChanged(String filename, String since) async =>
-      _unpackChanged(await _call('file', _sinceParams(filename, since)), filename);
+  Future<Uint8List?> getFileIfChanged(String filename, String since) => _fetchFile(filename, since);
 
   static Map<String, String> _sinceParams(String filename, String? since) => {
         'filename': filename,
         if (since != null && since.isNotEmpty) ...{'since_date': since, 'start': '0', 'limit': '1'},
       };
-
-  Uint8List? _unpackChanged(Map<String, dynamic> envelope, String filename) {
-    final payload = envelope['data'];
-    // Nothing newer may also come back as an envelope with no payload.
-    if (payload is! String || payload.isEmpty) return null;
-    final data = jsonDecode(decryptPayload(payload));
-    if (data is Map && _asInt(data['total']) == 0 && data['files'] == null) return null;
-    return _unpackFile(data, filename);
-  }
 
   /// A volume's files kept apart from its contents (diagrams, originals),
   /// with the server's date for each: what the official app compares against
@@ -313,10 +305,8 @@ class ArtScrollApi implements BnhApi {
     for (var i = 0; i < filenames.length; i++) {
       final name = filenames[i];
       try {
-        final envelope = _parse(items[i].status, items[i].body);
-        out[name] = since.containsKey(name)
-            ? (_unpackChanged(envelope, name) ?? const FileUnchanged())
-            : _unpackFile(_payload(envelope, 'file'), name);
+        final file = _fileIn(_parse(items[i].status, items[i].body), name, deviceId, since: since.containsKey(name));
+        out[name] = file == null ? const FileUnchanged() : _keepServed(name, file);
       } catch (e) {
         out[name] = e;
       }
@@ -553,6 +543,63 @@ class ArtScrollApi implements BnhApi {
       // Offline there is no session to shed.
     }
   }
+}
+
+// ── Reading an answer ───────────────────────────────────────────────────────
+//
+// Plain functions of what they are given, so that a worker can run them.
+
+typedef _Answer = ({int status, Uint8List body});
+typedef _ServedFile = ({Uint8List bytes, Uint8List gzip, String? date});
+
+/// AES-256-CBC, zero IV, keyed by the device id. By the cipher the store
+/// uses, several times faster than pointycastle's; it takes the IV from the
+/// first block, so one of zeros goes in front.
+String _decryptPayload(String encodedB64, String deviceId) {
+  final secret = utf8.encode(deviceId);
+  final key = Uint8List(32)..setRange(0, min(32, secret.length), secret);
+  final sealed = base64.decode(encodedB64);
+  final input = Uint8List(16 + sealed.length)..setRange(16, 16 + sealed.length, sealed);
+  final out = Uint8List(input.length);
+  final n = cipherFor(key).decrypt(input, 0, input.length, out, 0);
+  return utf8.decode(Uint8List.sublistView(out, 0, n), allowMalformed: true);
+}
+
+dynamic _payloadOf(Map<String, dynamic> result, String method, String deviceId) {
+  final data = result['data'];
+  if (data is! String || data.isEmpty) {
+    throw FormatException('No data in response to "$method"');
+  }
+  return jsonDecode(_decryptPayload(data, deviceId));
+}
+
+dynamic _readPayload(({_Answer response, String method, String deviceId}) job) =>
+    _payloadOf(ArtScrollApi._parse(job.response.status, utf8.decode(job.response.body)), job.method, job.deviceId);
+
+_ServedFile? _readFile(({_Answer response, String filename, String deviceId, bool since}) job) =>
+    _fileIn(ArtScrollApi._parse(job.response.status, utf8.decode(job.response.body)), job.filename, job.deviceId, since: job.since);
+
+/// The file in an answer to `file`. Asked with a date ([since]), null when
+/// the server had nothing newer.
+_ServedFile? _fileIn(Map<String, dynamic> envelope, String filename, String deviceId, {required bool since}) {
+  final payload = envelope['data'];
+  // Nothing newer may also come back as an envelope with no payload.
+  if (since && (payload is! String || payload.isEmpty)) return null;
+  final data = _payloadOf(envelope, 'file', deviceId);
+  if (data is! Map) throw FormatException('Malformed file response for $filename');
+  if (since && _asInt(data['total']) == 0 && data['files'] == null) return null;
+  final files = data['files'];
+  if (files is List) {
+    for (final file in files) {
+      if (file is Map && file['filename'] == filename) {
+        final gz = base64.decode(file['base64'] as String);
+        final date = file['date_modified'];
+        final bytes = const GZipDecoder().decodeBytes(gz);
+        return (bytes: bytes, gzip: gz, date: date is String && date.isNotEmpty ? date : null);
+      }
+    }
+  }
+  throw FormatException('$filename was not in the response');
 }
 
 // ── Utilities ───────────────────────────────────────────────────────────────

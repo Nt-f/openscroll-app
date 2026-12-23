@@ -162,7 +162,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final phone = width < 600;
     // The search beside the title needs the title, a 340-wide field, both
     // chips and the account button in one row: below this it goes under.
-    final stacked = width < 1000;
+    final stacked = width < 1240;
 
     final search = TextField(
       controller: _query,
@@ -195,6 +195,7 @@ class _LibraryPageState extends State<LibraryPage> {
               onPressed: () => _openLink(linkText),
             ),
           );
+    final everything = DownloadAllButton.everything(books: catalog.books, compact: true);
     final onDevice = ActionChip(
       avatar: Icon(Icons.download_done, size: 16, color: paper.muted),
       label: Text(context.t.onThisDevice),
@@ -251,7 +252,7 @@ class _LibraryPageState extends State<LibraryPage> {
                       ],
                     ),
                   ),
-                  if (!stacked) ...[SizedBox(width: 340, child: search), const SizedBox(width: 10), onDevice, const SizedBox(width: 8), pasteLink],
+                  if (!stacked) ...[SizedBox(width: 340, child: search), const SizedBox(width: 10), onDevice, const SizedBox(width: 8), everything, const SizedBox(width: 8), pasteLink],
                 ],
               ),
             ),
@@ -264,7 +265,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   search,
                   ?openLink,
                   const SizedBox(height: 10),
-                  Wrap(spacing: 8, runSpacing: 8, children: [onDevice, pasteLink]),
+                  Wrap(spacing: 8, runSpacing: 8, children: [onDevice, everything, pasteLink]),
                 ],
               ),
             )

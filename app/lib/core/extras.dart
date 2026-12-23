@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../render/tzuras_hadaf.dart' show isVilnaFile, tzurasHadafCompanions;
 import 'api.dart';
 import 'references.dart';
 import 'storage.dart';
@@ -129,6 +130,8 @@ class SectionLinks {
   final List<Reference> citations;
 }
 
+SectionLinks _linksIn(String xml, String name) => SectionLinks(name, xml);
+
 /// Works out what [sku]'s [sections] (in reading order) need beyond the
 /// volume's own [volumeFiles] for every diagram and cited passage to open
 /// offline.
@@ -236,6 +239,16 @@ ExtrasPlan planExtras({
   );
 }
 
+/// The printed Vilna pages of [files], which no volume's contents list
+/// although the server has them beside each amud: the page's PDF for the
+/// Vilna edition's own files, which are nothing without it, and with
+/// [beside] the PDF and its map for an elucidated edition's.
+List<String> dafPagesOf(Iterable<String> files, {required bool beside}) => [
+      for (final f in files)
+        if (tzurasHadafCompanions(f) case final c?)
+          if (isVilnaFile(f)) c.pdf else if (beside) ...[c.pdf, c.xml],
+    ];
+
 // ── Fetching it ────────────────────────────────────────────────────────────
 
 /// Fetches one Sefaria passage as the API answers it. Null when Sefaria
@@ -268,7 +281,13 @@ class ExtrasRunner {
     this.lanes = 2,
     this.cap = maxCitations,
     this.otherVolumes = true,
+    this.dafPages = false,
   });
+
+  /// Whether the traditional pages of a Talmud volume are fetched with it:
+  /// when that is how the reader has its shelf set. (The Vilna edition's own
+  /// are always.)
+  final bool dafPages;
 
   final ContentStore store;
   final ArtScrollApi api;
@@ -300,17 +319,21 @@ class ExtrasRunner {
   static const _sefariaFailuresInARow = 3;
 
   /// Reads [sku]'s stored sections among [files] and plans its extras.
-  /// Yields between sections so a large volume does not hold up frames.
   Future<ExtrasPlan> plan(String sku, Iterable<String> files) async {
-    final sections = <SectionLinks>[];
-    var n = 0;
-    for (final f in files) {
-      if (!(f.endsWith('.xml') || f.endsWith('.xhtml'))) continue;
-      final text = await store.readText(f);
-      if (text != null) sections.add(SectionLinks(f, text));
-      if (++n % 16 == 0) await Future<void>.delayed(Duration.zero);
+    final names = [for (final f in files) if (f.endsWith('.xml') || f.endsWith('.xhtml')) f];
+    // A few at once, each read on a worker; kept in the files' order.
+    final read = List<SectionLinks?>.filled(names.length, null);
+    var next = 0;
+    Future<void> lane() async {
+      while (next < names.length) {
+        final i = next++;
+        read[i] = await store.readWith(names[i], _linksIn, names[i]);
+      }
     }
-    return planExtras(
+
+    await Future.wait([for (var i = 0; i < 4; i++) lane()]);
+    final sections = [...read.nonNulls];
+    final plan = planExtras(
       sku: sku,
       sections: sections,
       volumeFiles: {...?store.volumeFiles(sku)},
@@ -322,6 +345,9 @@ class ExtrasRunner {
       otherVolumes: otherVolumes,
       cap: cap,
     );
+    final pages = dafPagesOf(names, beside: dafPages);
+    if (pages.isEmpty) return plan;
+    return ExtrasPlan(own: {...pages, ...plan.own}.toList(), cited: plan.cited, sefaria: plan.sefaria, beyondCap: plan.beyondCap, skipped: plan.skipped);
   }
 
   /// Fetches [plan] for [sku]. [ownAs] is how its own diagrams are stored:

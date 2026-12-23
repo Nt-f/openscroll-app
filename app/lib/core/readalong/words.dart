@@ -83,7 +83,24 @@ bool _isPoint(int c) => c >= 0x0591 && c <= 0x05C7 && c != 0x05BE && c != 0x05C0
 bool _isVowelMark(int c) => (c >= 0x05B0 && c <= 0x05BB) || c == 0x05C7;
 
 /// Readings that differ from the letters (as Mishniac's SPECIAL_READINGS).
-const _special = {"ה'": 'hashem', 'ה׳': 'hashem', 'יי': 'hashem'};
+/// The geresh, however it is typed, is written `'` here.
+const _special = {"ה'": 'hashem', 'יי': 'hashem'};
+
+/// The Name with a prefix (לה', וה'): how the two are said together.
+const _withPrefix = {'ל': 'la', 'ב': 'ba', 'ו': 'va', 'כ': 'ka', 'מ': 'mei', 'ש': 'she', 'ד': 'da'};
+
+bool _isGeresh(int c) => c == 0x27 || c == 0x05F3 || c == 0x2019 || c == 0x2018;
+
+String? _specialReading(String word) {
+  final key = String.fromCharCodes([
+    for (final u in word.codeUnits)
+      if (_isLetter(u)) u else if (_isGeresh(u)) 0x27,
+  ]);
+  if (_special[key] case final said?) return said;
+  // Its ה bare: pointed, it is a word (לָהּ) that a quotation ends on.
+  if (key.length != 3 || !key.endsWith("ה'") || word.codeUnits[word.length - 2] != 0x05D4) return null;
+  return switch (_withPrefix[key[0]]) { final said? => '${said}hashem', _ => null };
+}
 
 /// One word of the text, as the reader reads it.
 class ReadWord {
@@ -127,7 +144,7 @@ List<ReadWord> readWords(String text) {
     final s = i;
     while (i < cps.length) {
       final d = cps[i];
-      final inWordQuote = (d == 0x27 || d == 0x22 || d == 0x05F3 || d == 0x05F4) && i > s;
+      final inWordQuote = (_isGeresh(d) || d == 0x22 || d == 0x05F4) && i > s;
       if (_isLetter(d) || _isPoint(d) || inWordQuote) {
         i++;
       } else {
@@ -139,11 +156,15 @@ List<ReadWord> readWords(String text) {
     while (e > s && (cps[e - 1] == 0x22 || cps[e - 1] == 0x05F4)) {
       e--;
     }
+    // A single quotation mark closes what it follows, unless it is the ה's.
+    while (e > s + 1 && _isGeresh(cps[e - 1]) && _isGeresh(cps[e - 2])) {
+      e--;
+    }
+    if (e > s && (cps[e - 1] == 0x2018 || cps[e - 1] == 0x2019) && _specialReading(text.substring(s, e)) == null) e--;
     final word = text.substring(s, e);
     final letters = String.fromCharCodes(word.codeUnits.where(_isLetter));
     if (letters.isEmpty) continue;
-    final key = String.fromCharCodes(word.codeUnits.where((u) => _isLetter(u) || u == 0x27 || u == 0x05F3));
-    final special = _special[key];
+    final special = _specialReading(word);
     if (special != null) {
       out.add(ReadWord(word, s, e, romanSlots(special)));
       continue;

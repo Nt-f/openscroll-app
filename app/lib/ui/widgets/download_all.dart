@@ -6,122 +6,71 @@ import '../../eink/eink_theme.dart';
 import '../../eink/progress.dart';
 import '../../l10n/strings.dart';
 import '../../state/downloads.dart';
-import '../../state/library.dart';
-import '../../state/session.dart';
 
-/// "Download all" for a set of books (a shelf, an edition of one): asked
-/// first, as it may be many volumes; then only what the account can open.
-///
-/// Every volume not on the device is asked about first, by its contents (one
-/// small call each), and one job is queued per book for what the account can
-/// open now: queued blind, every volume not owned would come back as a failed
-/// download. Asked every time, never taken from what was learned before
-/// (LibraryState.access, which only the background downloads go by): a
-/// book bought since a refusal must download when asked.
-class DownloadAllButton extends StatefulWidget {
-  const DownloadAllButton({super.key, required this.title, required this.books, this.compact = false, this.probe});
+/// "Download all" for a set of books (a shelf, an edition of one, or with
+/// [everything] the whole library): asked first, as it may be many volumes;
+/// then only what the account can open (see [Downloads.downloadAll]).
+class DownloadAllButton extends StatelessWidget {
+  const DownloadAllButton({super.key, required this.title, required this.books, this.compact = false, this.probe}) : everything = false;
+
+  /// The whole library: every book of every shelf and edition.
+  const DownloadAllButton.everything({super.key, required this.books, this.compact = false, this.probe})
+      : everything = true,
+        title = '';
 
   /// What is being downloaded, as the question names it ("Talmud Bavli").
   final String title;
   final List<CatalogBook> books;
+  final bool everything;
 
-  /// An icon only, for a shelf's heading.
+  /// An icon only, for a shelf's heading; for [everything], a chip.
   final bool compact;
 
-  /// Whether the account can open a volume: true, false, or null when it
-  /// could not be told (offline). By default, by asking for its contents.
+  /// Whether the account can open a volume (see [Downloads.downloadAll]).
   final Future<bool?> Function(String sku)? probe;
 
   @override
-  State<DownloadAllButton> createState() => _DownloadAllButtonState();
-}
-
-class _DownloadAllButtonState extends State<DownloadAllButton> {
-  bool _checking = false;
-
-  @override
   Widget build(BuildContext context) {
-    final downloads = context.watch<Downloads>();
-    final missing = missingVolumes(widget.books, downloads);
-    if (missing.isEmpty) return const SizedBox.shrink();
-    final busy = _checking;
-    final onPressed = busy ? null : () => _run(context);
-    final icon = busy ? const SizedBox.square(dimension: 18, child: Busy(strokeWidth: 2)) : const Icon(Icons.download_outlined);
-    if (widget.compact) {
-      return IconButton(tooltip: context.t.downloadAll, onPressed: onPressed, icon: icon, visualDensity: VisualDensity.compact);
+    // Only when its own answer changes: a download tells of itself often,
+    // and there is one of these on every shelf.
+    final (any, checking) = context.select<Downloads, (bool, bool)>((d) => (books.any((b) => d.missingOf(b).isNotEmpty), d.checking != null));
+    if (!any) return const SizedBox.shrink();
+    final t = context.t;
+    final onPressed = checking ? null : () => _run(context);
+    final label = everything ? t.downloadEverything : t.downloadAll;
+    if (everything && compact) {
+      return ActionChip(avatar: const Icon(Icons.download_outlined, size: 16), label: Text(label), onPressed: onPressed);
     }
-    return OutlinedButton.icon(onPressed: onPressed, icon: icon, label: Text(context.t.downloadAll));
+    final icon = checking ? const SizedBox.square(dimension: 18, child: Busy(strokeWidth: 2)) : const Icon(Icons.download_outlined);
+    if (compact) {
+      return IconButton(tooltip: label, onPressed: onPressed, icon: icon, visualDensity: VisualDensity.compact);
+    }
+    return OutlinedButton.icon(onPressed: onPressed, icon: icon, label: Text(label));
   }
 
   Future<void> _run(BuildContext context) async {
     final t = context.t;
     final downloads = context.read<Downloads>();
-    final library = context.read<LibraryState>();
-    final session = context.read<Session>();
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final missing = missingVolumes(widget.books, downloads);
+    final missing = books.fold<int>(0, (n, b) => n + downloads.missingOf(b).length);
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(t.downloadAllTitle(widget.title)),
-        content: Text(t.downloadAllMessage(missing.length)),
+        title: Text(everything ? t.downloadEverythingTitle : t.downloadAllTitle(title)),
+        content: Text(everything ? t.downloadEverythingMessage(missing) : t.downloadAllMessage(missing)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t.downloadAll)),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(everything ? t.downloadEverything : t.downloadAll)),
         ],
       ),
       animationStyle: einkNoAnimation,
     );
-    if (ok != true || !mounted) return;
-    setState(() => _checking = true);
-    final asking = [for (final (_, sku) in missing) sku];
-    // This run's own answers; what they teach is also kept for the
-    // background downloads.
-    final opens = <String>{};
-    if (asking.isNotEmpty) messenger?.showSnackBar(SnackBar(content: Text(t.downloadAllChecking)), snackBarAnimationStyle: einkSnack);
-    // A few at a time: each is a small signed call, and the reader may be
-    // reading meanwhile.
-    var next = 0;
-    Future<void> lane() async {
-      while (next < asking.length && mounted) {
-        final sku = asking[next++];
-        bool? owned;
-        if (widget.probe case final probe?) {
-          owned = await probe(sku);
-        } else {
-          try {
-            await session.contents(sku);
-            owned = true;
-          } catch (e) {
-            owned = LibraryState.isRefusal(e) ? false : null;
-          }
-        }
-        if (owned == true) opens.add(sku);
-        if (owned != null) library.noteAccess(sku, owned);
-      }
-    }
-
-    await Future.wait([for (var i = 0; i < 3; i++) lane()]);
-    if (!mounted) return;
-    setState(() => _checking = false);
-    final byBook = <CatalogBook, List<String>>{};
-    for (final (book, sku) in missing) {
-      if (opens.contains(sku)) (byBook[book] ??= []).add(sku);
-    }
-    for (final MapEntry(key: book, value: skus) in byBook.entries) {
-      downloads.enqueue(book.title, skus);
-    }
-    final queued = byBook.values.fold<int>(0, (n, s) => n + s.length);
+    if (ok != true) return;
+    messenger?.showSnackBar(SnackBar(content: Text(t.downloadAllChecking)), snackBarAnimationStyle: einkSnack);
+    final queued = await downloads.downloadAll(everything ? t.downloadEverything : title, books, probe: probe);
+    if (queued == null || messenger == null || !messenger.mounted) return;
     messenger
-      ?..hideCurrentSnackBar()
+      ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(queued == 0 ? t.downloadAllNone : t.downloadAllQueued(queued))), snackBarAnimationStyle: einkSnack);
   }
 }
-
-/// The volumes of [books] not on the device and not on their way, whatever
-/// was learned before of whether the account has them.
-List<(CatalogBook, String)> missingVolumes(List<CatalogBook> books, Downloads downloads) => [
-      for (final b in books)
-        for (final v in b.volumes)
-          if (!downloads.isDownloaded(v.sku) && downloads.jobFor(v.sku) == null) (b, v.sku),
-    ];

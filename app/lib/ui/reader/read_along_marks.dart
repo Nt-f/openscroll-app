@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/readalong/daf_words.dart' show DafSpoken;
 import '../../render/model.dart';
 
 /// The word read-along has lit: a character range of a block's text, in the
@@ -19,6 +20,20 @@ class ReadAlongMark {
 /// The lit word, null while read-along is off. One reader reads along at a
 /// time, so one notifier serves every block view.
 final readAlongMark = ValueNotifier<ReadAlongMark?>(null);
+
+/// The same on a traditional page: the word, by where it is printed.
+@immutable
+class ReadAlongDafMark {
+  const ReadAlongDafMark(this.file, this.word);
+  final String file;
+  final DafSpoken word;
+}
+
+final readAlongDafMark = ValueNotifier<ReadAlongDafMark?>(null);
+
+/// Called with the page, the phrase and the word tapped (null where the page
+/// has no boxes for its words) while [readAlongActive].
+void Function(String file, String phrase, String? word)? readAlongDafTap;
 
 /// Read-along is listening: a tap on a word moves it there (and taps do not
 /// select phrases meanwhile).

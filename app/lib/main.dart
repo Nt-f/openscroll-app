@@ -99,7 +99,7 @@ Future<Widget> _start(SharedPreferences prefs, Settings settings) async {
   // Chazarah and stats hear every tick, to know the day it was really made.
   final log = LearningLog(prefs);
   library.onDone = log.noteDone;
-  final downloads = Downloads(session, library: library);
+  final downloads = Downloads(session, library: library, prefs: prefs)..restore();
   final prefetcher = Prefetcher(prefs: prefs, session: session, settings: settings, library: library, schedules: schedules, downloads: downloads)
     ..start();
   // Checks downloaded volumes for updates, once a day, quietly.

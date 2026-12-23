@@ -262,6 +262,7 @@ void main() {
 
     setUp(() async {
       store = await ContentStore.open(null);
+      store.retryDelays = const [Duration.zero, Duration.zero];
       await store.indexed;
       await store.clearAll();
       api = FakeApi({
@@ -433,6 +434,7 @@ void main() {
         // The banner's tests; the automatic ones turn it on.
         ..autoUpdate = false;
       store = await ContentStore.open(null);
+      store.retryDelays = const [Duration.zero, Duration.zero];
       await store.indexed;
       await store.clearAll();
       api = FakeApi({

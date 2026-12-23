@@ -54,7 +54,18 @@ class Transport {
     }
     if (body != null) request.body = body;
     final streamed = await _client.send(request).timeout(const Duration(seconds: 45));
-    final response = await http.Response.fromStream(streamed);
+    // A connection that goes quiet half way through an answer would
+    // otherwise be waited on for good, and a download's request with it.
+    final response = await http.Response.fromStream(http.StreamedResponse(
+      streamed.stream.timeout(const Duration(seconds: 45)),
+      streamed.statusCode,
+      contentLength: streamed.contentLength,
+      request: streamed.request,
+      headers: streamed.headers,
+      isRedirect: streamed.isRedirect,
+      persistentConnection: streamed.persistentConnection,
+      reasonPhrase: streamed.reasonPhrase,
+    ));
     if (!isWeb) cookies.absorb(uri, response.headersSplitValues['set-cookie'] ?? const []);
     return response;
   }

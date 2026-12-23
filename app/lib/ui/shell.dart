@@ -74,8 +74,7 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 840;
     final paper = Paper.of(context);
-    final downloads = context.watch<Downloads>();
-    final active = downloads.jobs.where((j) => j.running).length;
+    final active = context.select<Downloads, int>((d) => d.unfinished);
 
     Widget icon(int i, bool selected) {
       final d = _destinations[i];

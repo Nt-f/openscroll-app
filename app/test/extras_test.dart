@@ -51,6 +51,12 @@ class FakeApi extends ArtScrollApi {
 Uint8List _passage(String he, String en) => Uint8List.fromList(utf8.encode(jsonEncode({'he': he, 'text': en})));
 
 void main() {
+  test('the printed pages come with the Vilna edition always, with an elucidated one when that is how it is read', () {
+    const files = ['tal-bav-vil-yoma-002a.xml', 'tal-bav-heb-yoma-002b.xml', 'tal-bav-heb-yoma-ch01-intro.xml', 'mis-eng-01-01-01.xml'];
+    expect(dafPagesOf(files, beside: false), ['tal-bav-vil-yoma-002a.pdf']);
+    expect(dafPagesOf(files, beside: true), ['tal-bav-vil-yoma-002a.pdf', 'tal-bav-vil-yoma-002b.pdf', 'tal-bav-vil-yoma-002b.xml']);
+  });
+
   group('extraction', () {
     test('images by the name the reader asks for, deduplicated', () {
       final xml = _section('<fig id="a"><img src="app_images/Bome-024-n7.png" width="77%"></fig>'

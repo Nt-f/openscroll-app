@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:flutter/widgets.dart' show Curve, Curves, GlobalKey;
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../eink/eink.dart';
@@ -188,6 +188,35 @@ class ReaderController extends ChangeNotifier {
   /// The note most recently asked for, by marker or by panel.
   String? activeNote;
 
+  /// Bumped when the window is opened afresh: what was still loading for the
+  /// last one is then of no use, and must not be put into this one.
+  int _generation = 0;
+
+  /// Counts re-renderings, so only the latest asked for is shown.
+  int _renders = 0;
+
+  /// Bumped whenever the text's blocks are replaced (another view, another
+  /// setting): what held on to one of them looks again.
+  int textSerial = 0;
+
+  /// The traditional pages' own state, kept through the list being made anew
+  /// (see [_anchor]): each page is a PDF, its picture and its zoom, and made
+  /// again they left the screen empty for as long as that took.
+  GlobalKey dafKey(String file) => _dafKeys[file] ??= GlobalKey(debugLabel: file);
+  final Map<String, GlobalKey> _dafKeys = {};
+
+  /// The phrase being read on the traditional page, as the reader page knows
+  /// it: the translation's id for it, and whether it is selected or only the
+  /// first on screen.
+  ({String file, String phrase, bool selected})? Function()? dafPlace;
+
+  /// Told of a change between the text and the traditional page before
+  /// anything of the new one is loaded, with the place to take up there.
+  void Function(String file, String? phrase, bool selected)? onViewCrossed;
+
+  /// Told of a jump the reader made, before it is made.
+  void Function(String file)? onJump;
+
   late RenderOptions _lastOptions;
   bool _disposed = false;
   bool userScrolling = false;
@@ -347,10 +376,14 @@ class ReaderController extends ChangeNotifier {
   }
 
   /// Opens the window on one section and lands on [ids] (or its top).
-  Future<void> _openAt(int index, List<String> ids) async {
+  /// [phrase] is selected there, when it has it.
+  Future<void> _openAt(int index, List<String> ids, {String? phrase}) async {
+    final generation = ++_generation;
     landing = true;
     _afterScroll.clear();
     _prependPending = false;
+    _extending = false;
+    textSerial++;
     sections.clear();
     _lo = index;
     _hi = index;
@@ -358,8 +391,8 @@ class ReaderController extends ChangeNotifier {
     _rebuildItems();
     _notify();
     await _load(index);
-    if (_disposed) return;
-    _land(index, ids);
+    if (_disposed || generation != _generation) return;
+    _land(index, ids, phrase: phrase);
     // Neighbours, so there is something either side to scroll into.
     unawaited(_extend(forward: true));
   }
@@ -375,9 +408,7 @@ class ReaderController extends ChangeNotifier {
         final bytes = section.bytes ??= await session.file(file);
         switch (section.kind) {
           case SectionKind.xml:
-            final options = _options;
-            section.doc = await compute(_renderXml, (file, utf8.decode(bytes, allowMalformed: true), options));
-            section.renderedWith = options;
+            await _renderInto(section, bytes);
           case SectionKind.html:
             section.doc = await compute(_renderHtml, (file, utf8.decode(bytes, allowMalformed: true)));
           case SectionKind.pdf:
@@ -391,9 +422,22 @@ class ReaderController extends ChangeNotifier {
       section.error = '$e';
     }
     section.loading = false;
-    if (_disposed) return;
+    // Loaded for a window since left: nothing on screen is this section's.
+    if (_disposed || !identical(sections[index], section)) return;
     _rebuildItems();
     _notify();
+  }
+
+  /// Renders [section] as the view is set by the time it is done: the view
+  /// may be changed while it is rendering.
+  Future<void> _renderInto(LoadedSection section, Uint8List bytes) async {
+    final text = utf8.decode(bytes, allowMalformed: true);
+    RenderOptions options;
+    do {
+      options = _options;
+      section.doc = await compute(_renderXml, (section.file, text, options));
+      section.renderedWith = options;
+    } while (options != _options && !_disposed);
   }
 
   bool _extending = false;
@@ -404,6 +448,7 @@ class ReaderController extends ChangeNotifier {
   Future<void> _extend({required bool forward}) async {
     if (_extending || !ready || (!forward && _prependPending)) return;
     if (forward ? _hi >= files.length - 1 : _lo <= 0) return;
+    final generation = _generation;
     _extending = true;
     try {
       if (forward) {
@@ -417,7 +462,7 @@ class ReaderController extends ChangeNotifier {
         final file = files[previous];
         final section = sections[previous] ??= LoadedSection(file, _kindOf(file));
         await _loadDetached(previous, section);
-        if (_disposed) return;
+        if (_disposed || generation != _generation) return;
         _prependPending = true;
         _whenIdle(() {
           _prependPending = false;
@@ -431,7 +476,7 @@ class ReaderController extends ChangeNotifier {
         });
       }
     } finally {
-      _extending = false;
+      if (generation == _generation) _extending = false;
     }
   }
 
@@ -441,9 +486,7 @@ class ReaderController extends ChangeNotifier {
       if (section.kind != SectionKind.daf) {
         final bytes = section.bytes ??= await session.file(file);
         if (section.kind == SectionKind.xml) {
-          final options = _options;
-          section.doc = await compute(_renderXml, (file, utf8.decode(bytes, allowMalformed: true), options));
-          section.renderedWith = options;
+          await _renderInto(section, bytes);
         } else if (section.kind == SectionKind.html) {
           section.doc = await compute(_renderHtml, (file, utf8.decode(bytes, allowMalformed: true)));
         }
@@ -462,10 +505,49 @@ class ReaderController extends ChangeNotifier {
     initialIndex = index.clamp(0, items.isEmpty ? 0 : items.length - 1);
     initialAlignment = alignment;
     listGeneration++;
+    // The list being scrolled is gone, and will never say it has stopped.
+    userScrolling = false;
+  }
+
+  bool get _hasDaf => sections.values.any((s) => s.kind == SectionKind.daf);
+
+  /// Puts row [index] at [alignment] at once.
+  ///
+  /// With traditional pages about, by making the list anew around it: moved
+  /// in place, the list hands each of its rows' states to whichever row now
+  /// falls there, and one daf's page showed another's.
+  void jumpToRow(int index, double alignment) {
+    if (_hasDaf) {
+      _anchor(index, alignment);
+      _notify();
+    } else if (scroll.isAttached) {
+      scroll.jumpTo(index: index, alignment: alignment);
+    }
+  }
+
+  /// Scrolls row [index] to [alignment]. A row out of sight is crossfaded to
+  /// by drawing two lists at once, which a traditional page cannot be in
+  /// both of: there the reader is taken to it at once.
+  void glideToRow(int index, double alignment, {required Duration duration, Curve curve = Curves.easeInOutCubic}) {
+    if (!scroll.isAttached) return;
+    if (Eink.enabled || (_hasDaf && !positions.itemPositions.value.any((p) => p.index == index))) {
+      jumpToRow(index, alignment);
+    } else {
+      scroll.scrollTo(index: index, alignment: alignment, duration: duration, curve: curve);
+    }
+  }
+
+  /// Whether the zoomed traditional page is under a finger or moving: making
+  /// the list anew then would take the page out from under it.
+  bool Function()? zoomMoving;
+
+  /// The zoomed page has come to rest.
+  void zoomSettled() {
+    if (!userScrolling) scrollEnded();
   }
 
   void _whenIdle(void Function() action) {
-    if (!userScrolling) {
+    if (!userScrolling && !(zoomMoving?.call() ?? false)) {
       action();
     } else {
       _afterScroll.add(action);
@@ -520,9 +602,22 @@ class ReaderController extends ChangeNotifier {
     return -1;
   }
 
-  void _land(int section, List<String> ids) {
+  void _land(int section, List<String> ids, {String? phrase}) {
     String? hit;
     final doc = docAt(section);
+    if (phrase != null && doc != null && doc.phraseIndex.containsKey(phrase)) {
+      selectedPhrase = phrase;
+      selectedSection = section;
+      final row = selectedRow;
+      if (row >= 0) {
+        currentSection = section;
+        currentAnchor = doc.blocks[doc.phraseIndex[phrase]!].ids.firstOrNull ?? '';
+        _anchor(row, 0.25);
+        landing = false;
+        _notify();
+        return;
+      }
+    }
     if (doc != null) {
       for (final id in preferredIds(ids, hebrew: isHebrewView)) {
         if (doc.blockOf(id) != null) {
@@ -536,6 +631,8 @@ class ReaderController extends ChangeNotifier {
     if (hit != null) currentAnchor = hit;
     if (row >= 0) _anchor(row, hit == null ? 0 : 0.12);
     landing = false;
+    // Reader mode always has a phrase to step from.
+    if (readerMode && selectedPhrase == null && row >= 0) _selectFrom(row);
     _notify();
   }
 
@@ -543,33 +640,102 @@ class ReaderController extends ChangeNotifier {
 
   /// Goes to a file of this volume, and an element in it if given.
   Future<void> goTo(String file, {List<String> ids = const []}) async {
+    if (!files.contains(file)) return;
+    onJump?.call(file);
+    selectedPhrase = null;
+    await _goTo(file, ids);
+  }
+
+  /// To a traditional page beside the one being read, which the reader has
+  /// scrolled on to in the zoomed page: nothing selected is let go.
+  Future<void> moveTo(String file) => _goTo(file, const []);
+
+  Future<void> _goTo(String file, List<String> ids) async {
     final index = files.indexOf(file);
     if (index == -1) return;
-    selectedPhrase = null;
-    if (index >= _lo && index <= _hi && !(sections[index]?.loading ?? true)) {
+    if (_within(index)) {
       _land(index, ids);
       return;
     }
     await _openAt(index, ids);
   }
 
+  /// Whether section [index] is loaded in the window; one just past either
+  /// end that needs nothing fetched to be shown (a traditional page fetches
+  /// for itself) is taken into it, rather than the window opened anew there
+  /// and every page in it with it.
+  bool _within(int index) {
+    if (index >= _lo && index <= _hi) return !(sections[index]?.loading ?? true);
+    if ((index != _hi + 1 && index != _lo - 1) || _kindOf(files[index]) != SectionKind.daf) return false;
+    sections[index] = LoadedSection(files[index], SectionKind.daf)..loading = false;
+    index > _hi ? _hi = index : _lo = index;
+    _rebuildItems();
+    return true;
+  }
+
   Future<void> retry(int section) => _load(section);
 
+  /// Changes the view, keeping the reader's place: the phrase selected (and
+  /// reader mode with it), or else the passage at the top of the screen.
   void setMode(ViewMode next) {
     if (next == mode) return;
-    final wasDaf = mode == ViewMode.tzurasHadaf || next == ViewMode.tzurasHadaf;
-    mode = next;
-    settings.setViewMode(category, next);
-    if (wasDaf) {
-      final anchor = currentAnchor;
-      final at = currentSection;
-      sections.clear();
-      _openAt(at < 0 ? 0 : at, anchor.isEmpty ? const [] : [anchor]);
+    final fromDaf = sections[currentSection]?.kind == SectionKind.daf;
+    if (mode != ViewMode.tzurasHadaf && next != ViewMode.tzurasHadaf) {
+      mode = next;
+      // Heard back in [_onSettings], which renders the text again.
+      settings.setViewMode(category, next);
+      return;
     }
+    // Between the text and the traditional page every section is loaded
+    // afresh, so what is on screen is asked for first.
+    var at = currentSection < 0 ? 0 : currentSection;
+    var ids = [if (currentAnchor.isNotEmpty) currentAnchor];
+    String? phrase;
+    var selected = false;
+    if (fromDaf) {
+      if (dafPlace?.call() case final place?) {
+        at = files.indexOf(place.file);
+        selected = place.selected;
+        phrase = inEdition(place.phrase, place.file);
+      }
+    } else if (selectedPhrase != null && selectedSection >= 0 && (readerMode || selectedSection == at)) {
+      at = selectedSection;
+      phrase = selectedPhrase;
+      selected = true;
+    } else {
+      final block = docAt(at)?.blockOf(currentAnchor);
+      phrase = block == null ? null : _phrasesOf(docAt(at)!.blocks[block]).firstOrNull;
+    }
+    if (at < 0) at = 0;
+    mode = next;
+    _crossing = true;
+    settings.setViewMode(category, next);
+    _crossing = false;
+    selectedPhrase = null;
+    selectedSection = -1;
+    onViewCrossed?.call(files[at], phrase, selected || readerMode);
+    if (!selected && phrase != null) ids = [phrase, ...ids];
+    unawaited(_openAt(at, ids, phrase: selected ? phrase : null));
   }
+
+  /// [phrase]'s id in [file]'s own edition: the English and Hebrew
+  /// elucidations number the phrases of a daf alike, and the traditional
+  /// page names the English one's.
+  static String inEdition(String phrase, String file) {
+    final edition = RegExp(r'^tal-(?:bav|yer)-(eng|heb)-').firstMatch(file)?[1];
+    if (edition == null) return phrase;
+    return phrase.replaceFirstMapped(RegExp(r'^(tal-(?:bav|yer)-)(?:eng|heb)-'), (m) => '${m[1]}$edition-');
+  }
+
+  /// The view is being changed by [setMode], which loads what it needs.
+  bool _crossing = false;
 
   void _onSettings() {
     final next = _options;
+    if (_crossing) {
+      _lastOptions = next;
+      return;
+    }
     if (next == _lastOptions) {
       _notify();
       return;
@@ -581,21 +747,34 @@ class ReaderController extends ChangeNotifier {
   /// Re-renders every loaded section in place, keeping the reader on the same
   /// passage: their ids survive the change of mode, their row numbers do not.
   Future<void> _rerender() async {
-    final anchor = currentAnchor;
-    final at = currentSection;
+    final serial = ++_renders, generation = _generation;
     final options = _options;
-    await Future.wait([
-      for (final entry in sections.entries)
-        if (entry.value.kind == SectionKind.xml && entry.value.bytes != null)
-          compute(_renderXml, (entry.value.file, utf8.decode(entry.value.bytes!, allowMalformed: true), options)).then((doc) {
-            entry.value.doc = doc;
-            entry.value.renderedWith = options;
-          }),
+    final docs = await Future.wait([
+      for (final section in sections.values)
+        if (section.kind == SectionKind.xml && section.bytes != null && !section.loading)
+          compute(_renderXml, (section.file, utf8.decode(section.bytes!, allowMalformed: true), options)).then((doc) => (section, doc)),
     ]);
-    if (_disposed) return;
+    // Changed again meanwhile, or gone elsewhere: these are not what is
+    // wanted any more, and put in place late they undid what was.
+    if (_disposed || serial != _renders || generation != _generation) return;
+    for (final (section, doc) in docs) {
+      section
+        ..doc = doc
+        ..renderedWith = options;
+    }
+    textSerial++;
     _rebuildItems();
-    _notify();
-    if (at >= 0) _land(at, anchor.isEmpty ? const [] : [anchor]);
+    final phrase = selectedPhrase;
+    if (phrase != null && docAt(selectedSection)?.phraseIndex.containsKey(phrase) != true) selectedPhrase = null;
+    if (currentSection < 0 || landing) {
+      _notify();
+      return;
+    }
+    if (readerMode && selectedPhrase != null) {
+      _land(selectedSection, const [], phrase: selectedPhrase);
+    } else {
+      _land(currentSection, currentAnchor.isEmpty ? const [] : [currentAnchor]);
+    }
   }
 
   // ── Position ──────────────────────────────────────────────────────────────
@@ -707,21 +886,27 @@ class ReaderController extends ChangeNotifier {
     readerMode = on;
     if (on && selectedPhrase == null) {
       // Start from the first phrase on screen.
-      final visible = positions.itemPositions.value.toList()..sort((a, b) => a.index.compareTo(b.index));
-      for (final p in visible) {
-        if (p.itemLeadingEdge < 0 || p.index >= items.length) continue;
-        final item = items[p.index];
-        final doc = docAt(item.section);
-        if (item.kind != ItemKind.block || doc == null) continue;
-        final phrase = _phrasesOf(doc.blocks[item.index]).firstOrNull;
-        if (phrase != null) {
-          selectedPhrase = phrase;
-          selectedSection = item.section;
-          break;
-        }
-      }
+      final visible = positions.itemPositions.value.where((p) => p.itemTrailingEdge > 0).toList()..sort((a, b) => a.index.compareTo(b.index));
+      // The first that begins on screen; one paragraph filling it, itself.
+      final top = visible.where((p) => p.itemLeadingEdge >= 0).firstOrNull ?? visible.firstOrNull;
+      if (top != null) _selectFrom(top.index);
     }
     _notify();
+  }
+
+  /// Selects the first phrase in or after row [row].
+  void _selectFrom(int row) {
+    for (final item in items.skip(row).take(40)) {
+      // The traditional page steps for itself.
+      if (item.kind == ItemKind.daf) return;
+      final doc = docAt(item.section);
+      if (item.kind != ItemKind.block || doc == null) continue;
+      final phrase = _phrasesOf(doc.blocks[item.index]).firstOrNull;
+      if (phrase == null) continue;
+      selectedPhrase = phrase;
+      selectedSection = item.section;
+      return;
+    }
   }
 
   Iterable<String> _phrasesOf(Block b) sync* {
@@ -740,7 +925,8 @@ class ReaderController extends ChangeNotifier {
   bool stepPhrase(int delta, {bool follow = true}) {
     var s = selectedSection;
     var doc = docAt(s);
-    if (selectedPhrase == null || doc == null) {
+    if (selectedPhrase == null || doc == null || !doc.phraseIndex.containsKey(selectedPhrase)) {
+      selectedPhrase = null;
       setReaderMode(true);
       return selectedPhrase != null;
     }
@@ -770,11 +956,7 @@ class ReaderController extends ChangeNotifier {
       final r = target >= 0 ? target : row;
       final shown = positions.itemPositions.value.where((p) => p.index == r).firstOrNull;
       if (r >= 0 && scroll.isAttached && (shown == null || shown.itemLeadingEdge > 0.75 || shown.itemTrailingEdge < 0.15)) {
-        if (Eink.enabled) {
-          scroll.jumpTo(index: r, alignment: 0.2);
-        } else {
-          scroll.scrollTo(index: r, alignment: 0.2, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
-        }
+        glideToRow(r, 0.2, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
       }
     }
     _notify();
@@ -809,20 +991,20 @@ class ReaderController extends ChangeNotifier {
     if (i < 0 || !scroll.isAttached) return;
     final now = positions.itemPositions.value.where((p) => p.index == i).firstOrNull;
     if (now == null) {
-      scroll.jumpTo(index: i, alignment: spot.leading.clamp(0, 1));
+      jumpToRow(i, spot.leading.clamp(0, 1));
       return;
     }
     final through = spot.leading < 0 && spot.extent > 0 ? (-spot.leading / spot.extent).clamp(0.0, 1.0) : 0.0;
     final alignment = through > 0 ? -through * (now.itemTrailingEdge - now.itemLeadingEdge) : spot.leading;
     if ((alignment - now.itemLeadingEdge).abs() < 0.002) return;
-    scroll.jumpTo(index: i, alignment: alignment);
+    jumpToRow(i, alignment);
   }
 
   /// Back to [spot], to the pixel when the rows have not changed height.
   bool returnTo(ReaderSpot spot) {
     final i = items.indexWhere((it) => it.kind == spot.item.kind && it.section == spot.item.section && it.index == spot.item.index);
     if (i < 0 || !scroll.isAttached) return false;
-    scroll.jumpTo(index: i, alignment: spot.leading);
+    jumpToRow(i, spot.leading);
     return true;
   }
 

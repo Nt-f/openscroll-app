@@ -780,11 +780,28 @@ class _HighlightedState extends State<_Highlighted> {
     }
   }
 
+  /// Taken out of the tree, though not yet disposed of: the list is made
+  /// anew while the old one's phrase is still registered, and it has no place
+  /// on screen to give.
+  bool _inTree = true;
+
+  @override
+  void deactivate() {
+    _inTree = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _inTree = true;
+  }
+
   // Redraw when the tooltip's text changes or, on scroll, when it may need to
   // flip below the phrase at the top of the screen.
   bool _below = false;
   void _onAnchors() {
-    if (!mounted) return;
+    if (!mounted || !_inTree) return;
     final below = _wantsBelow();
     final tooltip = _anchors?.tooltip;
     if (below != _below || !identical(tooltip, _shownTooltip)) {
@@ -808,6 +825,7 @@ class _HighlightedState extends State<_Highlighted> {
   }
 
   Rect? _globalRect() {
+    if (!_inTree) return null;
     final box = _key.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize || _boxes.isEmpty) return null;
     // The first line of the phrase: the tooltip points at where it starts.
@@ -822,6 +840,7 @@ class _HighlightedState extends State<_Highlighted> {
 
   /// Every line of the phrase.
   Rect? _globalBounds() {
+    if (!_inTree) return null;
     final box = _key.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize || _boxes.isEmpty) return null;
     var all = _boxes.first.toRect();

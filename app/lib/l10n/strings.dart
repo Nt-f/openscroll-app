@@ -151,6 +151,14 @@ abstract class S {
   String get downloadAllChecking;
   String get downloadAllNone;
   String downloadAllQueued(int vols);
+  String get downloadEverything;
+  String get downloadEverythingTitle;
+  String downloadEverythingMessage(int vols);
+  String downloadCheckingCount(int done, int total);
+  String get waitingForConnection;
+  String booksToGo(int n);
+  String moreWaiting(int n);
+  String get stopAll;
   String downloadVolume(String label);
   String get contentsCaps;
   String get notInLibrary;
@@ -907,6 +915,23 @@ class SEn extends S {
   String get downloadAllNone => 'Nothing to download: all of it is on this device already, or not in your account.';
   @override
   String downloadAllQueued(int vols) => 'Downloading ${volumes(vols)}';
+  @override
+  String get downloadEverything => 'Download everything';
+  @override
+  String get downloadEverythingTitle => 'Download your whole library?';
+  @override
+  String downloadEverythingMessage(int vols) =>
+      '${volumes(vols)} not yet on this device. Those your account can open are downloaded, one book after another: it can take hours and many gigabytes, so best on Wi-Fi. If OpenScroll is closed it goes on from there when next opened.';
+  @override
+  String downloadCheckingCount(int done, int total) => 'Checking what your account can open: $done/$total';
+  @override
+  String get waitingForConnection => 'Waiting for a connection…';
+  @override
+  String booksToGo(int n) => n == 1 ? '1 book to go' : '$n books to go';
+  @override
+  String moreWaiting(int n) => 'And $n more waiting';
+  @override
+  String get stopAll => 'Stop all';
   @override
   String downloadVolume(String label) => 'Download volume $label'.trim();
   @override
@@ -2218,6 +2243,23 @@ class SHe extends S {
   @override
   String downloadAllQueued(int vols) => 'מוריד ${volumes(vols)}';
   @override
+  String get downloadEverything => 'הורדת כל הספרייה';
+  @override
+  String get downloadEverythingTitle => 'להוריד את כל הספרייה שלך?';
+  @override
+  String downloadEverythingMessage(int vols) =>
+      '${volumes(vols)} עדיין לא במכשיר. אלה שהחשבון שלך יכול לפתוח יורדים ספר אחר ספר: זה עשוי לקחת שעות ונפח של הרבה ג׳יגה, ולכן עדיף ב-Wi-Fi. אם OpenScroll נסגר, ההורדה ממשיכה משם בפתיחה הבאה.';
+  @override
+  String downloadCheckingCount(int done, int total) => 'בודק מה החשבון שלך יכול לפתוח: $done/$total';
+  @override
+  String get waitingForConnection => 'ממתין לחיבור…';
+  @override
+  String booksToGo(int n) => n == 1 ? 'נותר ספר אחד' : 'נותרו $n ספרים';
+  @override
+  String moreWaiting(int n) => 'ועוד $n ממתינים';
+  @override
+  String get stopAll => 'עצירת הכל';
+  @override
   String downloadVolume(String label) => 'הורדת כרך $label'.trim();
   @override
   String get contentsCaps => 'תוכן העניינים';
@@ -3524,6 +3566,23 @@ class SYi extends S {
   String get downloadAllNone => 'גארנישט אראפצונעמען: אלעס איז שוין אויפן מכשיר, אדער נישט אין דיין חשבון.';
   @override
   String downloadAllQueued(int vols) => 'מען נעמט אראפ ${volumes(vols)}';
+  @override
+  String get downloadEverything => 'אראפנעמען די גאנצע ספרייה';
+  @override
+  String get downloadEverythingTitle => 'אראפנעמען דיין גאנצע ספרייה?';
+  @override
+  String downloadEverythingMessage(int vols) =>
+      '${volumes(vols)} זענען נאך נישט אויפן מכשיר. די וואס דיין חשבון קען עפענען נעמט מען אראפ, א ספר נאך א ספר: עס קען נעמען שעות און אסאך פלאץ, בעסער אויף Wi-Fi. אויב OpenScroll ווערט פארמאכט, גייט עס ווייטער פון דארט ווען מען עפנט עס ווידער.';
+  @override
+  String downloadCheckingCount(int done, int total) => 'מען קוקט וואס דיין חשבון קען עפענען: $done/$total';
+  @override
+  String get waitingForConnection => 'מען ווארט אויף א פארבינדונג…';
+  @override
+  String booksToGo(int n) => n == 1 ? 'נאך איין ספר' : 'נאך $n ספרים';
+  @override
+  String moreWaiting(int n) => 'און נאך $n ווארטן';
+  @override
+  String get stopAll => 'אפשטעלן אלעס';
   @override
   String downloadVolume(String label) => 'אראפנעמען באנד $label'.trim();
   @override

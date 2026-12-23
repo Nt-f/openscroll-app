@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/catalog.dart';
-import '../state/downloads.dart';
 import '../state/library.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -28,7 +27,6 @@ class _CategoryPageState extends State<CategoryPage> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
-    context.watch<Downloads>();
     final category = categoryById(widget.categoryId);
     final paper = Paper.of(context);
     if (category == null) {

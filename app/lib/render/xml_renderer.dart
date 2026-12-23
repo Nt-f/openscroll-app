@@ -475,13 +475,23 @@ void _capturePairs(List<XmlElement> segments, Map<String, PhrasePair> pairs) {
   for (final segment in segments) {
     final id = segment.getAttribute('id');
     if (id == null) continue;
-    XmlElement? translation;
-    XmlElement? original;
-    for (final e in segment.descendants.whereType<XmlElement>()) {
-      if (translation == null && e.tag == 'translation') translation = e;
-      if (original == null && e.tag == 'original') original = e;
-      if (translation != null && original != null) break;
+    // Every piece of each: the Hebrew edition breaks the Gemara's words up
+    // among its explanation of them, several to a phrase.
+    final original = <XmlElement>[], translation = <XmlElement>[];
+    void gather(XmlElement e) {
+      for (final child in e.childElements) {
+        switch (child.tag) {
+          case 'original':
+            original.add(child);
+          case 'translation':
+            translation.add(child);
+          default:
+            gather(child);
+        }
+      }
     }
+
+    gather(segment);
     // Markers and separators are skipped in the walk rather than cut out of
     // a copy: copying every phrase of a file cost more than rendering it.
     final pair = PhrasePair(_emphasis(original), _emphasis(translation));
@@ -491,8 +501,7 @@ void _capturePairs(List<XmlElement> segments, Map<String, PhrasePair> pairs) {
 
 /// Only what is worth carrying into the card: which words are bold (the
 /// Talmud's own) and which are the elucidator's.
-List<Run> _emphasis(XmlElement? root) {
-  if (root == null) return const [];
+List<Run> _emphasis(List<XmlElement> roots) {
   final runs = <Run>[];
   void walk(XmlNode node, int style) {
     if (node is XmlText) {
@@ -537,8 +546,11 @@ List<Run> _emphasis(XmlElement? root) {
     }
   }
 
-  for (final c in root.children) {
-    walk(c, 0);
+  for (final root in roots) {
+    if (runs.isNotEmpty && !runs.last.text.endsWith(' ')) runs.last.text += ' ';
+    for (final c in root.children) {
+      walk(c, 0);
+    }
   }
   _tidy(runs, stripParens: false);
   return runs;

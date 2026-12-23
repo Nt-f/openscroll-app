@@ -38,7 +38,10 @@ class BookPage extends StatelessWidget {
     Widget volumeStatus(CatalogVolume v) {
       final job = downloads.jobFor(v.sku);
       if (job != null) {
-        return SizedBox(width: 22, height: 22, child: Busy(value: job.progress.ratio == 0 ? null : job.progress.ratio, strokeWidth: 2.5));
+        return ListenableBuilder(
+          listenable: job,
+          builder: (context, _) => SizedBox(width: 22, height: 22, child: Busy(value: job.progress.ratio == 0 ? null : job.progress.ratio, strokeWidth: 2.5)),
+        );
       }
       if (downloads.isDownloaded(v.sku)) {
         return Tooltip(message: context.t.onThisDevice, child: Icon(Icons.download_done, size: 20, color: paper.muted));

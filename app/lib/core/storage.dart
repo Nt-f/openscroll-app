@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 
+import '../render/tzuras_hadaf.dart' show isVilnaFile;
 import 'api.dart';
+import 'entry_codec.dart';
 import 'updates.dart';
+import 'workers.dart';
 
 /// The server answered, but with nothing in it.
 ///
@@ -68,12 +71,41 @@ class DownloadResult {
     required this.incomplete,
     required this.failedFiles,
     required this.stopped,
+    this.lostConnection = false,
   });
+
+  /// It ended because there was no connection, and would go on from where it
+  /// got to if there were one now.
+  final bool lostConnection;
   final List<String> completed;
   final List<String> incomplete;
   final List<String> failedFiles;
   final bool stopped;
   bool get ok => incomplete.isEmpty && !stopped;
+}
+
+/// Turns at a limited number of things at once, first come first served.
+class _Slots {
+  _Slots(this.count);
+  final int count;
+  int _taken = 0;
+  final _waiting = Queue<Completer<void>>();
+
+  Future<T> run<T>(Future<T> Function() work) async {
+    if (_taken < count) {
+      _taken++;
+    } else {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future;
+    }
+    try {
+      return await work();
+    } finally {
+      // Handed straight on, so nobody newly come takes it first.
+      _waiting.isEmpty ? _taken-- : _waiting.removeFirst().complete();
+    }
+  }
 }
 
 enum FileState { absent, stale, fresh }
@@ -134,28 +166,44 @@ class StorageTotals {
 /// Backed by Hive, which is IndexedDB on the web and a log-structured file
 /// natively; the files box is lazy, so only the keys live in memory.
 class ContentStore {
-  ContentStore._(this._files, this._meta, this._index, [Uint8List? key]) : _cipher = key == null ? null : HiveAesCipher(key) {
+  ContentStore._(this._files, this._meta, this._index, [this._key]) {
     _loadTocs();
     indexed = _reconcile();
     // After the index, which reads the same entries.
     sealed = indexed.then((_) => _sealAll());
   }
 
-  /// Encrypts what is stored (see [_pack]); null when no key could be had,
-  /// and then nothing new is encrypted (see ContentKey).
-  final HiveAesCipher? _cipher;
+  /// Encrypts what is stored (see core/entry_codec.dart); null when no key
+  /// could be had, and then nothing new is encrypted (see ContentKey).
+  final Uint8List? _key;
 
   /// Done when every entry stored before encryption is encrypted.
   late final Future<void> sealed;
 
   static const ttl = Duration(days: 30);
-  static const _fileConcurrency = 6;
+
+  /// Files being fetched for downloads at once, across every job: most are
+  /// small, so nearly all of each one's time is spent waiting on the server,
+  /// and that wait is what more at once saves.
+  static const _fileConcurrency = 12;
 
   /// Volumes whose contents are fetched at once, before their files.
-  static const _tocConcurrency = 4;
+  static const _tocConcurrency = 6;
 
   /// Batches in flight at once on the web (each carrying several files).
-  static const _batchLanes = 3;
+  static const _batchLanes = 4;
+
+  /// The requests all downloads share (see [_fileConcurrency]), so that jobs
+  /// running side by side do not ask for more at once than one would.
+  final _requests = _Slots(_fileConcurrency);
+  final _batches = _Slots(_batchLanes);
+
+  /// How long to wait before each further try of a file the connection (not
+  /// the server's own answer) lost. A phone changing from wifi, or an app
+  /// come back from the background, is without one for some seconds, and a
+  /// long download used to give up every file it asked for meanwhile.
+  @visibleForTesting
+  List<Duration> retryDelays = const [Duration(seconds: 1), Duration(seconds: 3), Duration(seconds: 8), Duration(seconds: 15)];
 
   /// How old a file's last-read time may get before a read rewrites it.
   /// Eviction only asks which page was read longest ago, so an hour is close
@@ -212,6 +260,8 @@ class ContentStore {
 
   final Map<String, VolumePresence> _presence = {};
   StorageTotals? _totals;
+  bool _totalsStale = true;
+  DateTime _totalsAt = DateTime(0);
   Timer? _notify;
   bool _evictQueued = false;
 
@@ -230,69 +280,16 @@ class ContentStore {
   /// `sefaria:` is a cited passage from sefaria.org (see [sefariaKey]).
   static bool isVolumeKey(String key) => !key.contains('.') && !key.startsWith('gen:') && !key.startsWith('sefaria:');
 
-  // ── Entry encoding ────────────────────────────────────────────────────────
-  //
-  //   [8-byte timestamp][zlib payload]                     before encryption
-  //   [8-byte timestamp][0x00 0x01][16-byte IV][AES-256-CBC of the zlib payload]
-  //
-  // A zlib stream starts 0x78, never 0x00, so the two cannot be mistaken
-  // for each other. The timestamp stays in the clear: freshness is judged
-  // from it without decrypting anything, and it says nothing of the text.
+  // ── Entry encoding (core/entry_codec.dart), on a worker ───────────────────
 
-  static const _sealedMark = 0x01;
+  Future<Uint8List> _pack(Uint8List data, {Uint8List? gzip, int? at}) =>
+      Workers.run(packEntry, (data: data, gzip: gzip, at: at ?? DateTime.now().millisecondsSinceEpoch, key: _key), weight: data.length);
 
-  static bool _isSealed(Uint8List entry) => entry.length > 10 && entry[8] == 0x00 && entry[9] == _sealedMark;
-
-  Uint8List _pack(Uint8List data, {int? at}) {
-    final compressed = Uint8List.fromList(const ZLibEncoder().encode(data, level: 6));
-    final now = at ?? DateTime.now().millisecondsSinceEpoch;
-    final cipher = _cipher;
-    final Uint8List out;
-    if (cipher == null) {
-      out = Uint8List(8 + compressed.length)..setRange(8, 8 + compressed.length, compressed);
-    } else {
-      final sealed = Uint8List(cipher.maxEncryptedSize(compressed));
-      final n = cipher.encrypt(compressed, 0, compressed.length, sealed, 0);
-      out = Uint8List(10 + n)
-        ..[8] = 0x00
-        ..[9] = _sealedMark
-        ..setRange(10, 10 + n, sealed);
-    }
-    final view = ByteData.sublistView(out);
-    // Two 32-bit halves: 64-bit ByteData accessors do not exist on the web.
-    view.setUint32(0, now ~/ 0x100000000);
-    view.setUint32(4, now % 0x100000000);
-    return out;
-  }
-
-  static int _stamp(Uint8List entry) {
-    final view = ByteData.sublistView(entry);
-    return view.getUint32(0) * 0x100000000 + view.getUint32(4);
-  }
-
-  Uint8List? _unpack(Uint8List? entry) {
-    if (entry == null || entry.length <= 8) return null;
-    try {
-      var compressed = Uint8List.sublistView(entry, 8);
-      if (_isSealed(entry)) {
-        // Encrypted with a key this install no longer has (or none could be
-        // had this time): as good as absent, so it is fetched again.
-        final cipher = _cipher;
-        if (cipher == null) return null;
-        final body = Uint8List.sublistView(entry, 10);
-        final out = Uint8List(body.length);
-        final n = cipher.decrypt(body, 0, body.length, out, 0);
-        compressed = Uint8List.sublistView(out, 0, n);
-      }
-      final data = const ZLibDecoder().decodeBytes(compressed);
-      return data.isEmpty ? null : Uint8List.fromList(data);
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<Uint8List?> _unpack(Uint8List? entry, {bool urgent = true}) async =>
+      entry == null ? null : Workers.run(unpackEntry, (entry: entry, key: _key), weight: entry.length, urgent: urgent);
 
   bool _isStale(Uint8List entry) =>
-      DateTime.now().millisecondsSinceEpoch - _stamp(entry) > ttl.inMilliseconds;
+      DateTime.now().millisecondsSinceEpoch - entryStamp(entry) > ttl.inMilliseconds;
 
   /// Whether a file can be read without the network: stored, or held for
   /// this session. Nothing empty is ever written (see [BlankContentError]),
@@ -303,7 +300,7 @@ class ContentStore {
   /// of hundreds of names at once; the key set is in memory.
   bool isStored(String key) => _files.containsKey(key);
 
-  Future<Uint8List?> read(String key) async => _unpack(await _files.get(key)) ?? _transient[key];
+  Future<Uint8List?> read(String key) async => await _unpack(await _files.get(key)) ?? _transient[key];
 
   /// Whether a file is stored, and whether it is still within [ttl]. From
   /// the index when it has the file; otherwise (before the index has caught
@@ -325,6 +322,23 @@ class ContentStore {
     return bytes == null ? null : utf8.decode(bytes, allowMalformed: true);
   }
 
+  /// What [parse] makes of a stored file's text, worked out on a worker
+  /// along with unpacking it; null when the file is not here. [parse] is a
+  /// top-level or static function, and is given [arg] beside the text.
+  Future<R?> readWith<A, R>(String key, R Function(String text, A arg) parse, A arg) async {
+    final entry = await _files.get(key);
+    if (entry == null) {
+      final held = _transient[key];
+      return held == null ? null : parse(utf8.decode(held, allowMalformed: true), arg);
+    }
+    return Workers.run(_parseEntry<A, R>, (entry: (entry: entry, key: _key), parse: parse, arg: arg), weight: entry.length * 4);
+  }
+
+  static R? _parseEntry<A, R>(({UnpackJob entry, R Function(String, A) parse, A arg}) job) {
+    final data = unpackEntry(job.entry);
+    return data == null ? null : job.parse(utf8.decode(data, allowMalformed: true), job.arg);
+  }
+
   /// Stores a file and indexes it. [reading] says it arrived because a page
   /// was opened, not by a download: only then can it complete a volume or
   /// push what is kept from reading over the limit.
@@ -332,18 +346,24 @@ class ContentStore {
   /// [complete] false keeps it from completing a volume all the same (see
   /// [StoreAs.aside]).
   /// [served] is the server's date for this copy, when it gave one.
-  Future<void> _write(String key, Uint8List data, {bool reading = false, bool complete = true, String? served}) async {
-    final packed = _pack(data);
-    final now = _stamp(packed);
-    await _files.put(key, packed);
-    await _index.put(key, [packed.length, now, now, if (served != null && served.isNotEmpty) served]);
+  /// [gzip] is [data] as the server compressed it, when it is at hand.
+  Future<void> _write(String key, Uint8List data, {bool reading = false, bool complete = true, String? served, Uint8List? gzip}) async {
+    final packed = await _pack(data, gzip: gzip);
+    final now = entryStamp(packed);
+    _written?.add(key);
+    // Together, for the file is no use without its line in the index; a
+    // launch between the two puts that right (see [_reconcile]).
+    await Future.wait([
+      _files.put(key, packed),
+      _index.put(key, [packed.length, now, now, if (served != null && served.isNotEmpty) served]),
+    ]);
     if (isVolumeKey(key)) await _recordToc(key, data);
     // Remembered across launches, or the check on the next launch (see
     // [_reconcile]) would complete the volume after all.
     if (reading && !complete) {
-      if (_aside.add(key)) await _meta.put('aside', _aside.toList());
+      if (_aside.add(key)) await _saveAside();
     } else if (_aside.remove(key)) {
-      await _meta.put('aside', _aside.toList());
+      await _saveAside();
     }
     if (reading) {
       if (complete) {
@@ -353,13 +373,33 @@ class ContentStore {
       }
       _scheduleEvict();
     }
-    _changed();
+    _changed([key]);
   }
+
+  /// Writes [_aside], once for however many asked while the last write was
+  /// under way: it is one list, and a download citing hundreds of pages
+  /// would write all of it again for each.
+  Future<void> _saveAside() {
+    _asideDirty = true;
+    return _asideSaving ??= () async {
+      try {
+        while (_asideDirty) {
+          _asideDirty = false;
+          await _meta.put('aside', _aside.toList());
+        }
+      } finally {
+        _asideSaving = null;
+      }
+    }();
+  }
+
+  bool _asideDirty = false;
+  Future<void>? _asideSaving;
 
   Future<void> _remove(Iterable<String> keys) async {
     final list = keys.toList();
     if (list.isEmpty) return;
-    if (list.where(_aside.remove).isNotEmpty) await _meta.put('aside', _aside.toList());
+    if (list.where(_aside.remove).toList().isNotEmpty) await _saveAside();
     await _files.deleteAll(list);
     await _index.deleteAll(list);
     for (final key in list.where(isVolumeKey)) {
@@ -399,9 +439,7 @@ class ContentStore {
     if (entry == null || entry.length <= 8) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final restamped = Uint8List.fromList(entry);
-    final view = ByteData.sublistView(restamped);
-    view.setUint32(0, now ~/ 0x100000000);
-    view.setUint32(4, now % 0x100000000);
+    stampEntry(restamped, now);
     await _files.put(key, restamped);
     final e = _index.get(key);
     final date = served ?? servedDate(key);
@@ -446,9 +484,10 @@ class ContentStore {
     bool aside = false,
     Future<Uint8List?> Function()? revalidate,
     String? Function()? served,
+    Uint8List? Function()? gzip,
   }) async {
     final entry = await _files.get(key);
-    final cached = _unpack(entry);
+    final cached = await _unpack(entry);
     if (cached != null) {
       _touch(key);
       if (!_isStale(entry!) || offline) return cached;
@@ -461,7 +500,7 @@ class ContentStore {
         }
         if (fresh.isEmpty) throw BlankContentError(key);
         // Already here, so it stays here: refreshing is not keeping more.
-        await _write(key, fresh, served: served?.call());
+        await _write(key, fresh, gzip: gzip?.call(), served: served?.call());
         return fresh;
       } on ArtScrollApiError {
         await _remove([key]);
@@ -487,7 +526,7 @@ class ContentStore {
       if (fresh.isEmpty) throw BlankContentError(key);
       offline = false;
       if (keep || download || aside || keepReading) {
-        await _write(key, fresh, reading: !download, complete: !aside, served: served?.call());
+        await _write(key, fresh, reading: !download, complete: !aside, gzip: gzip?.call(), served: served?.call());
       } else {
         _hold(key, fresh);
       }
@@ -517,6 +556,7 @@ class ContentStore {
       download: download,
       aside: aside,
       revalidate: since == null ? null : () => api.getFileIfChanged(filename, since),
+      gzip: () => api.takeServedGzip(filename),
       served: () => api.takeServedDate(filename),
     );
   }
@@ -533,7 +573,7 @@ class ContentStore {
       return false;
     }
     if (fresh.isEmpty) throw BlankContentError(filename);
-    await _write(filename, fresh, served: api.takeServedDate(filename) ?? current);
+    await _write(filename, fresh, gzip: api.takeServedGzip(filename), served: api.takeServedDate(filename) ?? current);
     return true;
   }
 
@@ -580,7 +620,12 @@ class ContentStore {
     if (aside is List) _aside.addAll(aside.whereType<String>());
     for (final key in _meta.keys.whereType<String>().where((k) => k.startsWith('extra:'))) {
       final names = _meta.get(key);
-      if (names is List) _extras[key.substring(6)] = names.whereType<String>().toSet();
+      if (names is List) {
+        final sku = key.substring(6);
+        for (final n in _extras[sku] = names.whereType<String>().toSet()) {
+          (_extraOwners[n] ??= {}).add(sku);
+        }
+      }
     }
   }
 
@@ -590,6 +635,9 @@ class ContentStore {
   /// apart from the contents' list, which is rewritten whenever the contents
   /// are, and which alone decides when a volume is complete.
   final Map<String, Set<String>> _extras = {};
+
+  /// The reverse of [_extras], as [_owners] is of the contents.
+  final Map<String, Set<String>> _extraOwners = {};
 
   /// Files stored only because another volume cited them ([StoreAs.aside]),
   /// until they are read or downloaded for themselves.
@@ -603,8 +651,11 @@ class ContentStore {
     if (more.isEmpty) return;
     final now = {...had, ...more};
     _extras[sku] = now;
+    for (final n in more) {
+      (_extraOwners[n] ??= {}).add(sku);
+    }
     await _meta.put('extra:$sku', now.toList());
-    _changed();
+    _changed([sku]);
   }
 
   /// The files [sku]'s stored contents name; null before they are stored.
@@ -650,17 +701,19 @@ class ContentStore {
   /// on. Each keeps its own timestamp, so nothing looks freshly fetched. An
   /// entry written again meanwhile (a fresher copy) is left as written.
   Future<void> _sealAll() async {
-    if (_cipher == null) return;
+    if (_key == null) return;
+    final written = _written = <String>{};
     try {
       var n = 0;
       for (final key in _files.keys.whereType<String>().toList()) {
         final entry = await _files.get(key);
-        if (entry == null || entry.length <= 8 || _isSealed(entry)) continue;
-        final data = _unpack(entry);
+        if (entry == null || entry.length <= 8 || isSealed(entry)) continue;
+        final data = await _unpack(entry, urgent: false);
         if (data == null) continue;
-        final at = _stamp(entry);
-        final sealed = _pack(data, at: at);
+        final at = entryStamp(entry);
+        final sealed = await _pack(data, at: at);
         // No await between this check and the put: nothing can come between.
+        if (written.contains(key) || !_files.containsKey(key)) continue;
         final current = _index.get(key);
         if (current is List && current.length >= 2 && (current[0] != entry.length || current[1] != at)) continue;
         await _files.put(key, sealed);
@@ -670,8 +723,13 @@ class ContentStore {
       }
     } catch (e) {
       debugPrint('[storage] encrypting stored books failed: $e');
+    } finally {
+      _written = null;
     }
   }
+
+  /// What was written since [_sealAll] began, while it runs.
+  Set<String>? _written;
 
   /// Brings the index level with the files. Normally a quick check; the
   /// first time after an update that introduced it, every file stored before
@@ -688,11 +746,11 @@ class ContentStore {
         final entry = await _files.get(key);
         if (entry == null) continue;
         if (unsized) {
-          final at = entry.length > 8 ? _stamp(entry) : 0;
+          final at = entry.length > 8 ? entryStamp(entry) : 0;
           await _index.put(key, [entry.length, at, at]);
         }
         if (unlisted) {
-          final data = _unpack(entry);
+          final data = await _unpack(entry, urgent: false);
           if (data != null) await _recordToc(key, data);
         }
         // Let frames through on a large library.
@@ -707,10 +765,23 @@ class ContentStore {
     _changed();
   }
 
-  void _changed() {
-    _presence.clear();
-    _totals = null;
-    _notify ??= Timer(const Duration(milliseconds: 250), () {
+  /// What is stored changed: for [keys] only, when they are given, so a
+  /// download writing files by the thousand does not have every volume on
+  /// the device counted again after each.
+  void _changed([Iterable<String>? keys]) {
+    if (keys == null) {
+      _presence.clear();
+    } else {
+      for (final key in keys) {
+        _presence.remove(key);
+        _owners[key]?.forEach(_presence.remove);
+        _extraOwners[key]?.forEach(_presence.remove);
+      }
+    }
+    _totalsStale = true;
+    // Slower while a download writes: everything that shows what is on the
+    // device is drawn again each time.
+    _notify ??= Timer(_jobs > 0 ? const Duration(seconds: 1) : const Duration(milliseconds: 250), () {
       _notify = null;
       changes.value++;
     });
@@ -759,16 +830,23 @@ class ContentStore {
         for (final sku in downloadedSkus) ...[sku, ...?_tocs[sku], ...?_extras[sku]],
       };
 
-  StorageTotals totals() => _totals ??= () {
-        final protected = _protected();
-        var total = 0, downloaded = 0;
-        for (final key in _index.keys.whereType<String>()) {
-          final b = _bytesOf(key);
-          total += b;
-          if (protected.contains(key) || key.startsWith('gen:')) downloaded += b;
-        }
-        return StorageTotals(total: total, downloaded: downloaded);
-      }();
+  /// Every file is added up for these, so while a download runs they are
+  /// let fall a few seconds behind.
+  StorageTotals totals() {
+    final held = _totals;
+    final now = DateTime.now();
+    if (held != null && (!_totalsStale || (_jobs > 0 && now.difference(_totalsAt) < const Duration(seconds: 3)))) return held;
+    final protected = _protected();
+    var total = 0, downloaded = 0;
+    for (final key in _index.keys.whereType<String>()) {
+      final b = _bytesOf(key);
+      total += b;
+      if (protected.contains(key) || key.startsWith('gen:')) downloaded += b;
+    }
+    _totalsStale = false;
+    _totalsAt = now;
+    return _totals = StorageTotals(total: total, downloaded: downloaded);
+  }
 
   // ── Eviction ─────────────────────────────────────────────────────────────
 
@@ -832,13 +910,13 @@ class ContentStore {
       .map((k) => k.substring(3))
       .toList();
 
-  Future<List<String>?> _tocFilenames(ArtScrollApi api, String sku, {void Function(VolumeChanges)? onChanges}) async {
+  Future<List<String>?> _tocFilenames(ArtScrollApi api, String sku, _Persistence tries, {void Function(VolumeChanges)? onChanges}) async {
     try {
       if (onChanges != null) {
         // Updating: the contents as the server has them now, not as stored,
         // so a section added since shows up, and compared with what is
         // stored before they replace it (core/updates.dart).
-        final rows = await freshContents(api, sku);
+        final rows = await tries.run(_requests, () => freshContents(api, sku));
         if (rows == null) throw BlankContentError(sku);
         final extras = await extraDatesFor(this, api, sku);
         onChanges(diff(sku, rows, extraDates: extras, adopt: (n, d) => adoptServedDate(n, d)));
@@ -846,7 +924,7 @@ class ContentStore {
         await _write(sku, fresh);
         return _filenamesIn(fresh);
       }
-      return _filenamesIn(Uint8List.fromList(utf8.encode(await contentsJson(api, sku, download: true))));
+      return _filenamesIn(Uint8List.fromList(utf8.encode(await tries.run(_requests, () => contentsJson(api, sku, download: true)))));
     } catch (e) {
       debugPrint('[download] contents failed for $sku: $e');
       return null;
@@ -880,7 +958,14 @@ class ContentStore {
   /// was downloaded. Volumes downloaded before that was done have no mark.
   /// Claimed diagrams are no evidence: the daily prefetch claims those of
   /// the few sections it fetched, not the volume's.
-  bool extrasDone(String sku) => _meta.get('xd:$sku') != null;
+  ///
+  /// Nor of a Vilna Gemara downloaded before its pages were fetched with it:
+  /// it has everything but what is read.
+  bool extrasDone(String sku) {
+    if (_meta.get('xd:$sku') == null) return false;
+    final daf = _tocs[sku]?.where(isVilnaFile).firstOrNull;
+    return daf == null || (_extras[sku]?.any((n) => n.endsWith('.pdf')) ?? false);
+  }
 
   Future<void> markExtrasDone(String sku) => _meta.put('xd:$sku', DateTime.now().millisecondsSinceEpoch);
 
@@ -915,16 +1000,20 @@ class ContentStore {
   /// and only the files they say changed are fetched with them — each asked
   /// for with the date of the copy held, so one that has not changed after
   /// all costs a few bytes (core/updates.dart).
+  ///
+  /// Several may run at once: they share the same few requests. [hold] is
+  /// awaited before each, to let the reader's own go first.
   Future<DownloadResult> download(
     ArtScrollApi api,
     List<String> wanted, {
     void Function(DownloadProgress)? onProgress,
     bool Function()? stop,
+    Future<void> Function()? hold,
     bool refresh = false,
   }) async {
     _jobs++;
     try {
-      return await _download(api, wanted, onProgress: onProgress, stop: stop, refresh: refresh);
+      return await _download(api, wanted, onProgress: onProgress, stop: stop, hold: hold, refresh: refresh);
     } finally {
       _jobs--;
       _changed();
@@ -937,12 +1026,14 @@ class ContentStore {
     List<String> wanted, {
     void Function(DownloadProgress)? onProgress,
     bool Function()? stop,
+    Future<void> Function()? hold,
     required bool refresh,
   }) async {
     final skus = wanted.toSet().toList();
     final progress = DownloadProgress(tocTotal: skus.length);
     void report() => onProgress?.call(progress);
     bool stopped() => stop?.call() ?? false;
+    final tries = _Persistence(retryDelays, stopped, hold);
     report();
 
     final filesBySku = <String, List<String>>{};
@@ -958,9 +1049,9 @@ class ContentStore {
     final tried = List<bool>.filled(skus.length, false);
     var nextToc = 0;
     Future<void> tocWorker() async {
-      while (nextToc < skus.length && !stopped()) {
+      while (nextToc < skus.length && !stopped() && !tries.lost) {
         final i = nextToc++;
-        found[i] = await _tocFilenames(api, skus[i], onChanges: !refresh ? null : (c) {
+        found[i] = await _tocFilenames(api, skus[i], tries, onChanges: !refresh ? null : (c) {
           since.addAll(c.changed);
           current.addAll(c.current);
         });
@@ -972,7 +1063,10 @@ class ContentStore {
 
     await Future.wait(List.generate(skus.length < _tocConcurrency ? skus.length : _tocConcurrency, (_) => tocWorker()));
     for (var i = 0; i < skus.length; i++) {
-      if (!tried[i]) continue;
+      if (!tried[i]) {
+        incomplete.add(skus[i]);
+        continue;
+      }
       final names = found[i];
       if (names == null || names.isEmpty) {
         incomplete.add(skus[i]);
@@ -992,7 +1086,7 @@ class ContentStore {
     // (diagrams) are refetched too, though they do not count towards it.
     final outdated = since.keys.where(_files.containsKey).toList();
     present.removeAll(outdated);
-    final queue = [...all.where((f) => !present.contains(f) && !since.containsKey(f)), ...outdated];
+    final queue = Queue.of([...all.where((f) => !present.contains(f) && !since.containsKey(f)), ...outdated]);
     progress
       ..phase = 'files'
       ..filesTotal = present.length + queue.length
@@ -1003,14 +1097,14 @@ class ContentStore {
     // Files an update replaced: the search index built from them is stale.
     final rewritten = <String>{};
     Future<void> worker() async {
-      while (queue.isNotEmpty && !stopped()) {
-        final name = queue.removeAt(0);
+      while (queue.isNotEmpty && !stopped() && !tries.lost) {
+        final name = queue.removeFirst();
         try {
           if (since.containsKey(name)) {
             // Changed: fetched whatever its age, which [file] would not.
-            if (await refetch(api, name, since: since[name], current: current[name])) rewritten.add(name);
+            if (await tries.run(_requests, () => refetch(api, name, since: since[name], current: current[name]))) rewritten.add(name);
           } else {
-            await file(api, name, download: true);
+            await tries.run(_requests, () => file(api, name, download: true));
           }
           present.add(name);
           progress.filesDone++;
@@ -1027,14 +1121,12 @@ class ContentStore {
     // names and fetching them with one request. Native builds talk to
     // ArtScroll directly and keep one request per file.
     Future<void> batchWorker() async {
-      while (queue.isNotEmpty && !stopped()) {
+      while (queue.isNotEmpty && !stopped() && !tries.lost) {
         if (!api.canBatch) return worker();
-        final take = queue.length < ArtScrollApi.batchSize ? queue.length : ArtScrollApi.batchSize;
-        final names = queue.sublist(0, take);
-        queue.removeRange(0, take);
+        final names = [for (var i = 0; i < ArtScrollApi.batchSize && queue.isNotEmpty; i++) queue.removeFirst()];
         Map<String, Object> got;
         try {
-          got = await api.getFilesIfChanged(names, {for (final n in names) if (since[n] != null) n: since[n]!});
+          got = await tries.run(_batches, () => api.getFilesIfChanged(names, {for (final n in names) if (since[n] != null) n: since[n]!}));
         } catch (e) {
           got = {for (final n in names) n: e};
         }
@@ -1044,7 +1136,7 @@ class ContentStore {
           // never stored as if it were the content.
           if (value is Uint8List && value.isNotEmpty) {
             offline = false;
-            await _write(name, value, served: api.takeServedDate(name) ?? current[name]);
+            await _write(name, value, gzip: api.takeServedGzip(name), served: api.takeServedDate(name) ?? current[name]);
             if (since.containsKey(name)) rewritten.add(name);
             present.add(name);
             progress.filesDone++;
@@ -1064,6 +1156,11 @@ class ContentStore {
 
     final lanes = api.canBatch ? _batchLanes : _fileConcurrency;
     await Future.wait(List.generate(queue.isEmpty ? 1 : (queue.length < lanes ? queue.length : lanes), (_) => api.canBatch ? batchWorker() : worker()));
+    if (tries.lost && queue.isNotEmpty) {
+      failed.addAll(queue);
+      progress.failed += queue.length;
+      report();
+    }
 
     for (final entry in filesBySku.entries) {
       // Rebuilt from the new text the next time the volume is searched.
@@ -1083,6 +1180,7 @@ class ContentStore {
       incomplete: incomplete.toList(),
       failedFiles: failed,
       stopped: stopped(),
+      lostConnection: tries.lost,
     );
   }
 
@@ -1155,7 +1253,7 @@ class ContentStore {
             final value = got[name];
             if (value is Uint8List && value.isNotEmpty) {
               offline = false;
-              await _write(name, value, reading: storeAs != StoreAs.download, complete: storeAs == StoreAs.reading, served: api.takeServedDate(name));
+              await _write(name, value, reading: storeAs != StoreAs.download, complete: storeAs == StoreAs.reading, gzip: api.takeServedGzip(name), served: api.takeServedDate(name));
               onEach?.call(name, null);
             } else {
               failed[name] = value ?? BlankContentError(name);
@@ -1183,7 +1281,10 @@ class ContentStore {
     await _meta.delete('dl:$sku');
     await _meta.delete('xd:$sku');
     await _meta.delete('upd:$sku');
-    _extras.remove(sku);
+    for (final n in _extras.remove(sku) ?? const <String>{}) {
+      final owners = _extraOwners[n]?..remove(sku);
+      if (owners != null && owners.isEmpty) _extraOwners.remove(n);
+    }
     await _meta.delete('extra:$sku');
     await _remove([...mine, sku]);
     await dropDerived('search:$sku');
@@ -1196,6 +1297,7 @@ class ContentStore {
     _tocs.clear();
     _owners.clear();
     _extras.clear();
+    _extraOwners.clear();
     _aside.clear();
     _transient.clear();
     _transientBytes = 0;
@@ -1249,4 +1351,44 @@ class ContentStore {
   }
 
   Future<void> dropDerived(String key) => _remove(['gen:$key']);
+}
+
+/// One download's tries at each request: again after a wait when the
+/// connection failed it, and once it has failed them all, [lost], for the
+/// rest of the download would go the same way.
+class _Persistence {
+  _Persistence(this.delays, this.stopped, this.hold);
+  final List<Duration> delays;
+  final bool Function() stopped;
+  final Future<void> Function()? hold;
+  bool lost = false;
+
+  /// Whether [e] is the server's own answer, which asking again will not
+  /// change, rather than a failure to get one.
+  static bool _answered(Object e) =>
+      e is ArtScrollApiError || e is BlankContentError || e is FormatException || e is Error || (e is HttpStatusError && e.status < 500 && e.status != 429);
+
+  Future<T> run<T>(_Slots slots, Future<T> Function() fetch) async {
+    for (var tried = 0;; tried++) {
+      await hold?.call();
+      try {
+        return await slots.run(fetch);
+      } catch (e) {
+        if (_answered(e) || stopped() || lost) rethrow;
+        // The server is there but failing: that may be this one file.
+        final server = e is HttpStatusError;
+        if (tried >= delays.length || (server && tried >= 2)) {
+          if (!server) lost = true;
+          rethrow;
+        }
+      }
+      // In short steps, so that Stop is heard.
+      var left = delays[tried];
+      const step = Duration(milliseconds: 250);
+      while (left > Duration.zero && !stopped() && !lost) {
+        await Future<void>.delayed(left < step ? left : step);
+        left -= step;
+      }
+    }
+  }
 }

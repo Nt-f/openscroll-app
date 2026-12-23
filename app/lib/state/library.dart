@@ -173,6 +173,15 @@ class LibraryState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [noteAccess] for many volumes at once, written and told of once.
+  void noteAccessAll(Map<String, bool> learned) {
+    final news = {for (final e in learned.entries) if (access[e.key] != e.value) e.key: e.value};
+    if (news.isEmpty) return;
+    access.addAll(news);
+    _persist(_accessKey, access);
+    notifyListeners();
+  }
+
   /// Whether the store refused this text to this device: an error that says
   /// so, rather than a dropped connection.
   static bool isRefusal(Object error) => '$error'.contains('Access') || '$error'.contains('access');

@@ -19,7 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Records what would be queued, and downloads nothing.
 class _Queue extends Downloads {
-  _Queue(super.session);
+  _Queue(super.session, {super.library});
   final queued = <(String, List<String>)>[];
   @override
   void enqueue(String title, List<String> skus, {bool refresh = false}) => queued.add((title, skus));
@@ -56,7 +56,7 @@ void main() {
         ..noteAccess('a1', true)
         ..noteAccess('a2', false);
     });
-    final downloads = _Queue(session);
+    final downloads = _Queue(session, library: library);
     final probed = <String>[];
     final books = [_book('Berachos', ['a1', 'a2']), _book('Shabbos', ['b1', 'b2', 'b3'])];
     await tester.pumpWidget(MultiProvider(

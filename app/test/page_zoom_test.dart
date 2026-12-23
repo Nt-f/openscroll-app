@@ -630,10 +630,11 @@ void main() {
       expect(steps.carry?.exact, isTrue);
       expect(steps.carry?.offset, const Offset(-100, -300));
       expect(steps.carry?.from, h.zoom);
-      // The next amud never came: this one closes after a while all the same.
-      await tester.pump(const Duration(seconds: 3));
+      // However long the next amud takes to come (its files still being
+      // fetched), the page being looked at is not taken away meanwhile.
+      await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
-      expect(h.zoom.viewing, isFalse);
+      expect(h.zoom.viewing, isTrue);
     });
 
     testWidgets('a viewer opened exactly where the one before drew it', (tester) async {

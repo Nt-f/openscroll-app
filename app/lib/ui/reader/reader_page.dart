@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind, PointerScrollEvent, PointerSignalEvent, kPrimaryButton;
+import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -117,7 +118,7 @@ class _ReaderState extends State<_Reader> {
   }
 
   ReadAlongSession _newReadAlong() {
-    final s = _readAlong = ReadAlongSession(_reader);
+    final s = _readAlong = ReadAlongSession(_reader, daf: _daf, viewport: () => _viewportKey.currentContext == null ? null : rectOf(_viewportKey.currentContext!));
     // the bar's mic button follows the session: rebuild when it turns on or off
     var wasOn = false;
     s.addListener(() {
@@ -155,29 +156,149 @@ class _ReaderState extends State<_Reader> {
   /// Stepping through traditional pages (reader mode in Tzuras HaDaf).
   final _daf = DafSteps();
 
-  bool get _inDaf => _reader.sections[_reader.currentSection]?.kind == SectionKind.daf || _daf.phrase != null;
+  /// On the page's own section, and not merely because a phrase was selected
+  /// on one once: back in the text that left every step going to pages no
+  /// longer there.
+  bool get _inDaf {
+    final reader = _reader;
+    bool shown(int section) => reader.sections[section]?.kind == SectionKind.daf;
+    return shown(reader.currentSection) || (_daf.phrase != null && _daf.file != null && shown(reader.files.indexOf(_daf.file!)));
+  }
+
+  /// The phrase to begin at on [file]'s page: the first that starts on
+  /// screen, or the page's first.
+  String _firstPhraseOnScreen(DafHandle page) {
+    final view = _viewportKey.currentContext == null ? null : rectOf(_viewportKey.currentContext!);
+    if (view != null) {
+      for (final id in page.order) {
+        final r = page.rect(id);
+        if (r != null && r.top >= view.top && r.bottom <= view.bottom && r.right > view.left && r.left < view.right) return id;
+      }
+    }
+    return page.order.first;
+  }
+
+  /// A phrase to take up on a page not open yet (see [_onArrived]): the one
+  /// the translation's id [rid] names, or the page's first ([last], last).
+  ({String file, String? rid, bool select, bool last})? _awaited;
+
+  void _awaitPhrase(String file, {String? rid, bool select = true, bool last = false}) {
+    _awaited = (file: file, rid: rid, select: select, last: last);
+    if (_daf.pages.containsKey(file)) WidgetsBinding.instance.addPostFrameCallback((_) => _onArrived(file));
+  }
+
+  void _onArrived(String file) {
+    if (!mounted) return;
+    final page = _daf.pages[file];
+    if (page == null || page.order.isEmpty) return;
+    final want = _awaited;
+    if (want != null && want.file == file) {
+      _awaited = null;
+      final id = want.rid == null
+          ? (want.last ? page.order.last : _firstPhraseOnScreen(page))
+          : page.order.where((id) => page.rid?.call(id) == want.rid).firstOrNull ?? (want.select ? page.order.first : null);
+      if (id != null) want.select ? _selectOnDaf(file, page, id) : _revealOnDaf(file, page, id);
+    } else if (_reader.readerMode && _daf.phrase == null && file == _reader.currentFile) {
+      _selectOnDaf(file, page, _firstPhraseOnScreen(page));
+    }
+  }
+
+  /// What is being read on the traditional page, for a change of view.
+  ({String file, String phrase, bool selected})? _dafPlace() {
+    final reader = _reader;
+    final selected = _daf.phrase != null && (_reader.readerMode || _daf.file == reader.currentFile);
+    final file = selected ? _daf.file! : reader.currentFile;
+    final page = _daf.pages[file];
+    if (page == null || page.order.isEmpty) return null;
+    final phrase = page.rid?.call(selected ? _daf.phrase! : _firstPhraseOnScreen(page));
+    return phrase == null ? null : (file: file, phrase: phrase, selected: selected);
+  }
+
+  /// The view changed between the text and the traditional page: what was
+  /// selected in the one is let go, and taken up in the other.
+  void _onViewCrossed(String file, String? phrase, bool selected) {
+    _lastTap = null;
+    _listMoving = false;
+    _holdTimer?.cancel();
+    _daf
+      ..carry = null
+      ..select(null, null);
+    _daf.follow.show(null);
+    _dafPair = null;
+    _dafFile = null;
+    _awaited = null;
+    if (_reader.mode == ViewMode.tzurasHadaf && phrase != null) {
+      _awaitPhrase(file, rid: phrase.replaceFirst('-heb-', '-eng-'), select: selected);
+    }
+  }
+
+  void _onJump(String file) {
+    _awaited = null;
+    if (_daf.phrase == null && _dafPair == null) return;
+    _daf.select(null, null);
+    _dafPair = null;
+    _dafFile = null;
+    // Reader mode begins again there, once the page is open.
+    if (_reader.readerMode) _awaitPhrase(file);
+  }
+
+  /// Turns reader mode on or off, in the text or on the traditional page.
+  void _setReaderMode(bool on) {
+    _reader.setReaderMode(on);
+    if (!on || !_inDaf || _daf.phrase != null) return;
+    final file = _reader.currentFile;
+    final page = _daf.pages[file];
+    if (page != null && page.order.isNotEmpty) {
+      _selectOnDaf(file, page, _firstPhraseOnScreen(page));
+    } else {
+      _awaitPhrase(file);
+    }
+  }
 
   /// Steps [delta] phrases through the traditional pages: within the amud,
   /// then on into the next (or back into the previous) one.
   bool _stepDaf(int delta) {
     final reader = _reader;
-    var file = _daf.file ?? reader.currentFile;
+    var file = _daf.phrase == null ? reader.currentFile : _daf.file ?? reader.currentFile;
+    // Scrolled so far from the phrase that its page is closed: on from here.
+    if (!_daf.pages.containsKey(file)) file = reader.currentFile;
     final first = _daf.pages[file];
-    if (first == null || first.order.isEmpty) return false;
+    if (first == null || first.order.isEmpty) {
+      _awaitPhrase(file);
+      return false;
+    }
     DafHandle handle = first;
     final current = _daf.phrase == null ? -1 : handle.order.indexOf(_daf.phrase!);
-    // Nothing selected yet: start at the first phrase (or the last, going back).
-    var i = current < 0 ? (delta > 0 ? 0 : handle.order.length - 1) : current + delta;
+    // Nothing selected yet: start with what is on screen.
+    if (current < 0) {
+      _selectOnDaf(file, handle, _firstPhraseOnScreen(handle));
+      return true;
+    }
+    var i = current + delta;
     while (i < 0 || i >= handle.order.length) {
       final at = reader.files.indexOf(file) + (i < 0 ? -1 : 1);
       if (at < 0 || at >= reader.files.length) return false;
       final next = _daf.pages[reader.files[at]];
-      if (next == null || next.order.isEmpty) return false;
+      if (next == null || next.order.isEmpty) {
+        // Not open yet: gone to, and begun once it is.
+        if (tzurasHadafCompanions(reader.files[at]) == null && mishnahCompanions(reader.files[at]) == null) return false;
+        _awaitPhrase(reader.files[at], last: i < 0);
+        unawaited(reader.moveTo(reader.files[at]));
+        return false;
+      }
       i = i < 0 ? next.order.length + i : i - handle.order.length;
       file = reader.files[at];
       handle = next;
     }
-    final id = handle.order[i];
+    _selectOnDaf(file, handle, handle.order[i]);
+    return true;
+  }
+
+  /// Selects a phrase of a traditional page and brings it into view.
+  void _selectOnDaf(String file, DafHandle handle, String id) {
+    final reader = _reader;
+    // One selection at a time, and this is it.
+    if (reader.selectedPhrase != null) reader.selectPhrase(reader.selectedSection, null);
     _daf.select(file, id);
     setState(() {
       _dafPair = handle.pair(id);
@@ -186,9 +307,14 @@ class _ReaderState extends State<_Reader> {
     // Keep the phrase on screen, as stepping through text does. (Its tooltip
     // is drawn by the page itself.) Zoomed, the viewer pans to it instead,
     // or follows it onto the next amud.
-    if (_daf.reveal(file, id)) return true;
+    _revealOnDaf(file, handle, id);
+  }
+
+  void _revealOnDaf(String file, DafHandle handle, String id) {
+    final reader = _reader;
+    if (_daf.reveal(file, id)) return;
     final rect = handle.rect(id);
-    if (rect == null) return true;
+    if (rect == null) return;
     // The least scroll that shows the phrase and, over it, its tooltip:
     // nothing while both are on screen, else only as far as it takes.
     final media = MediaQuery.of(context);
@@ -211,7 +337,6 @@ class _ReaderState extends State<_Reader> {
         reader.offsets.animateScroll(offset: by, duration: _glide(by), curve: Curves.easeInOutCubic);
       }
     }
-    return true;
   }
 
   double? _laidOutWidth;
@@ -294,11 +419,7 @@ class _ReaderState extends State<_Reader> {
     // Not laid out: far from here. Go to its paragraph.
     final row = reader.selectedRow;
     if (row < 0 || !reader.scroll.isAttached) return;
-    if (Eink.enabled) {
-      reader.scroll.jumpTo(index: row, alignment: 0.25);
-    } else {
-      reader.scroll.scrollTo(index: row, alignment: 0.25, duration: const Duration(milliseconds: 650), curve: Curves.easeInOutCubic);
-    }
+    reader.glideToRow(row, 0.25, duration: const Duration(milliseconds: 650));
     if (origin != null) _offerBack(origin);
   }
 
@@ -446,7 +567,16 @@ class _ReaderState extends State<_Reader> {
         final next = reader.files[i];
         return tzurasHadafCompanions(next) == null || mishnahCompanions(next) != null ? null : next;
       }
-      ..goTo = (file) => _reader.goTo(file);
+      ..goTo = ((file) => _reader.moveTo(file))
+      ..onArrived = _onArrived
+      ..onRest = () => _reader.zoomSettled();
+    _reader
+      ..dafPlace = _dafPlace
+      // For a screen reader the list is left alone for as long as the zoomed
+      // page is open (see _DafPageViewState._turnByButton).
+      ..zoomMoving = (() => _daf.viewer != null && (!_daf.viewer!.atRest || SemanticsBinding.instance.semanticsEnabled))
+      ..onViewCrossed = _onViewCrossed
+      ..onJump = _onJump;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reader.addListener(_watchProgress);
       _focus.requestFocus();
@@ -536,6 +666,9 @@ class _ReaderState extends State<_Reader> {
     if (!mounted) return;
     final reader = _reader;
     if (!identical(_positionsHeard, reader.positions)) {
+      // The list was made anew: a scroll of the last one never says it ended,
+      // and taps were taken for catching it ever after.
+      _listMoving = false;
       _positionsHeard?.itemPositions.removeListener(_watchProgress);
       _positionsHeard = reader.positions..itemPositions.addListener(_watchProgress);
     }
@@ -669,6 +802,7 @@ class _ReaderState extends State<_Reader> {
   void _selectPhrase(int section, String id, Offset? at) {
     if (_reader.readerMode || DateTime.now().isBefore(_suppressTapsUntil)) return;
     _reader.selectPhrase(section, id);
+    if (_daf.phrase != null) _daf.select(null, null);
     if (_dafPair != null) setState(() => _dafPair = null);
   }
 
@@ -700,8 +834,7 @@ class _ReaderState extends State<_Reader> {
         toast(context, context.t.readerModeOff);
       } else {
         HapticFeedback.mediumImpact();
-        reader.setReaderMode(true);
-        if (_inDaf && _daf.phrase == null) _stepDaf(1);
+        _setReaderMode(true);
         toast(context, context.t.readerModeOn);
       }
     });
@@ -996,8 +1129,10 @@ class _ReaderState extends State<_Reader> {
     final key = event.logicalKey;
     final viewer = _daf.viewer;
     if (key == LogicalKeyboardKey.escape) {
-      if (reader.selectedPhrase != null || reader.readerMode) {
+      if (reader.selectedPhrase != null || reader.readerMode || _daf.phrase != null) {
         reader.clearSelection();
+        _daf.select(null, null);
+        if (_dafPair != null) setState(() => _dafPair = null);
         return KeyEventResult.handled;
       }
       // Then out of the zoomed page.
@@ -1251,6 +1386,7 @@ class _ReaderState extends State<_Reader> {
       togetherHere: () => readerPosition(_reader, _daf),
       notesOpen: _notesOpen,
       onOutline: reader.currentStatements.isEmpty ? null : _showOutline,
+      onReaderMode: () => _setReaderMode(!reader.readerMode),
       onReadAlong: ReadAlong.supported ? _toggleReadAlong : null,
       readingAlong: _readAlong?.on ?? false,
       onNotes: reader.currentNotes.isEmpty
@@ -1485,6 +1621,7 @@ class _TopBar extends StatelessWidget {
     required this.onNotes,
     required this.notesOpen,
     required this.togetherHere,
+    required this.onReaderMode,
     this.onOutline,
     this.onReadAlong,
     this.readingAlong = false,
@@ -1493,6 +1630,7 @@ class _TopBar extends StatelessWidget {
   /// Read-along on or off; null where this build cannot (only the iOS and
   /// macOS apps have the model's engine).
   final VoidCallback? onReadAlong;
+  final VoidCallback onReaderMode;
   final bool readingAlong;
 
   final ReaderController reader;
@@ -1555,7 +1693,7 @@ class _TopBar extends StatelessWidget {
           'reader',
           Icons.play_circle_outline,
           reader.readerMode ? t.readerModeStop : t.readerMode,
-          (_) => reader.setReaderMode(!reader.readerMode),
+          (_) => onReaderMode(),
           selected: reader.readerMode,
           selectedIcon: Icons.play_circle,
           tooltip: reader.readerMode ? t.readerModeStop : t.readerModeStart,
@@ -1801,9 +1939,9 @@ class _ReaderList extends StatelessWidget {
           return PdfSectionView(bytes: section!.bytes!);
         case ItemKind.daf:
           if (mishnahCompanions(section!.file) != null) {
-            return MishnahPageView(file: section.file, onPhrase: (pair, label) => onDafPhrase(pair, section.file), steps: dafSteps);
+            return MishnahPageView(key: reader.dafKey(section.file), file: section.file, onPhrase: (pair, label) => onDafPhrase(pair, section.file), steps: dafSteps);
           }
-          return DafPageView(file: section.file, onPhrase: (pair, label) => onDafPhrase(pair, section.file), steps: dafSteps, onRecord: onRecord, partner: partnerOn(section.file));
+          return DafPageView(key: reader.dafKey(section.file), file: section.file, onPhrase: (pair, label) => onDafPhrase(pair, section.file), steps: dafSteps, onRecord: onRecord, partner: partnerOn(section.file));
       }
       return Center(
         child: ConstrainedBox(

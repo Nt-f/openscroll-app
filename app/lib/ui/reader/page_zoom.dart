@@ -97,6 +97,9 @@ class PageZoomController extends ChangeNotifier {
   bool _viewing = false;
   _PageZoomState? _host;
 
+  /// Told each time the page comes to rest, after a pan as well as a zoom.
+  VoidCallback? onRest;
+
   /// The scale at rest: 1 at fit.
   final settled = ValueNotifier<double>(1);
 
@@ -105,6 +108,13 @@ class PageZoomController extends ChangeNotifier {
 
   /// Whether the page is open in the full-viewport viewer.
   bool get viewing => _viewing;
+
+  /// Whether the open viewer is at rest: no finger on it, nothing moving.
+  bool get atRest => _host?._atRest ?? true;
+
+  /// Which neighbour (-1 or 1) fills the open viewer, this page being all
+  /// but gone from it; 0 while this page is what is being looked at.
+  int get reached => _host?._reached() ?? 0;
 
   /// The viewer's size, while it is open.
   Size get viewport => _host?._viewport ?? Size.zero;
@@ -301,7 +311,11 @@ class PageZoom extends StatefulWidget {
 }
 
 class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin {
-  final _portal = OverlayPortalController();
+  /// The viewer, while it is open: an entry of the overlay's own, not a
+  /// portal's child. The list this page is in may be made anew under the open
+  /// viewer (the reader moving on through the dafim), the page carried into
+  /// the new one; the viewer is no part of the list, and stays as it is.
+  OverlayEntry? _entry;
   late final Ticker _ticker = createTicker(_tick);
   _Motion? _motion;
   VoidCallback? _afterMotion;
@@ -326,11 +340,34 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
       if (old.controller._host == this) old.controller._host = null;
       widget.controller._host = this;
     }
+    _refresh();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _refresh();
+  }
+
+  /// The viewer draws what this page is given: drawn again after the frame
+  /// that changed it, as the overlay cannot be while the list is building.
+  void _refresh() {
+    if (_entry == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _entry?.markNeedsBuild());
+  }
+
+  void _dropEntry() {
+    final entry = _entry;
+    _entry = null;
+    entry
+      ?..remove()
+      ..dispose();
   }
 
   @override
   void dispose() {
     if (_c._host == this) _c._host = null;
+    _dropEntry();
     _ticker.dispose();
     _settle?.cancel();
     super.dispose();
@@ -376,14 +413,25 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
   /// as nearly gone from it in turn.
   void _maybeReach() {
     final n = widget.neighbours;
-    if (n == null || !_c.viewing || _c.scale <= 1.05 || _base != null || _downs.isNotEmpty || _motion != null) return;
+    if (n == null || !_atRest) return;
     final s = _c.scale, t = _c.offset;
-    final edge = _viewport.height * PageZoom.reachShare;
-    if (n.before case final before? when t.dy > _viewport.height - edge) {
-      n.onReach(-1, s, Offset(t.dx, t.dy - (_heightOf(before) + _gap) * s));
-    } else if (n.after != null && t.dy + _page.height * s < edge) {
-      n.onReach(1, s, Offset(t.dx, t.dy + (_page.height + _gap) * s));
+    switch (_reached()) {
+      case -1:
+        n.onReach(-1, s, Offset(t.dx, t.dy - (_heightOf(n.before!) + _gap) * s));
+      case 1:
+        n.onReach(1, s, Offset(t.dx, t.dy + (_page.height + _gap) * s));
     }
+  }
+
+  bool get _atRest => _base == null && _downs.isEmpty && _motion == null;
+
+  int _reached() {
+    final n = widget.neighbours;
+    if (n == null || !_c.viewing || _c.scale <= 1.05) return 0;
+    final edge = _viewport.height * PageZoom.reachShare;
+    if (n.before != null && _c.offset.dy > _viewport.height - edge) return -1;
+    if (n.after != null && _c.offset.dy + _page.height * _c.scale < edge) return 1;
+    return 0;
   }
 
   // ── State ─────────────────────────────────────────────────────────────────
@@ -394,6 +442,7 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
     _settle = Timer(const Duration(milliseconds: 220), () {
       if (!mounted || _motion != null) return;
       _c.settled.value = _c.viewing ? _c.scale : 1;
+      if (_atRest) _c.onRest?.call();
       _maybeReach();
     });
   }
@@ -403,13 +452,14 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
   bool _enter() {
     if (_c.viewing) return true;
     final overlay = _overlayBox;
-    if (overlay == null || _page.isEmpty) return false;
+    final into = Overlay.maybeOf(context);
+    if (overlay == null || into == null || _page.isEmpty) return false;
     _viewport = overlay.size;
     // The taps counted in the list are not the viewer's.
     _lastTap = null;
     _c._viewing = true;
     _set(1, _slotOrigin());
-    _portal.show();
+    into.insert(_entry = OverlayEntry(builder: (context) => mounted && _c.viewing ? _viewer(context) : const SizedBox.shrink()));
     setState(() {});
     return true;
   }
@@ -423,7 +473,7 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
     _lastTap = null;
     _set(1, Offset.zero);
     _c.settled.value = 1;
-    if (_portal.isShowing) _portal.hide();
+    _dropEntry();
     if (mounted) setState(() {});
   }
 
@@ -800,11 +850,10 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final paper = Paper.of(context);
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: _viewer,
-      child: LayoutBuilder(
+    return LayoutBuilder(
         builder: (context, box) {
+          // Another size (the phone turned) is another page in the viewer.
+          if (box.biggest != _page) _refresh();
           _page = box.biggest;
           final viewing = _c.viewing;
           return Stack(
@@ -846,7 +895,6 @@ class _PageZoomState extends State<PageZoom> with SingleTickerProviderStateMixin
             ],
           );
         },
-      ),
     );
   }
 

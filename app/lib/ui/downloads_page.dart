@@ -16,6 +16,7 @@ import '../state/updates.dart';
 import 'theme.dart';
 import 'widgets/bookshelf.dart';
 import 'widgets/common.dart';
+import 'widgets/download_all.dart';
 import '../l10n/strings.dart';
 
 /// A reading limit as the settings name it: "No limit", "500 MB", "1 GB".
@@ -158,16 +159,33 @@ class _DownloadsPageState extends State<DownloadsPage> {
         const SizedBox(height: 12),
         _UpdatesBar(updates: updates),
       ],
-      if (jobs.isNotEmpty) ...[
-        SectionHeading(context.t.queue),
-        for (final job in jobs) Padding(padding: const EdgeInsets.only(bottom: 8), child: _JobCard(job: job)),
+      if (all.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Align(alignment: AlignmentDirectional.centerStart, child: DownloadAllButton.everything(books: session.catalog.books)),
       ],
-      if (all.isEmpty && jobs.isEmpty)
+      if (jobs.isNotEmpty || downloads.checking != null) ...[
+        SectionHeading(
+          context.t.queue,
+          trailing: downloads.unfinished > 1 || downloads.checking != null
+              ? TextButton.icon(onPressed: downloads.cancelAll, icon: const Icon(Icons.stop_circle_outlined, size: 18), label: Text(context.t.stopAll))
+              : null,
+        ),
+        ..._queue(context, downloads),
+      ],
+      if (all.isEmpty && jobs.isEmpty && downloads.checking == null)
         EmptyState(
           icon: Icons.download_for_offline_outlined,
           title: context.t.nothingDownloaded,
           message: context.t.nothingDownloadedMessage,
-          action: FilledButton.tonal(onPressed: () => context.go('/library'), child: Text(context.t.browseLibrary)),
+          action: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              FilledButton.tonal(onPressed: () => context.go('/library'), child: Text(context.t.browseLibrary)),
+              DownloadAllButton.everything(books: session.catalog.books),
+            ],
+          ),
         ),
       if (all.isNotEmpty && !side) ...[const SizedBox(height: 18), chips],
       for (final (category, books) in _shelves(shown))
@@ -251,6 +269,33 @@ class _DownloadsPageState extends State<DownloadsPage> {
         ),
       ),
     );
+  }
+
+  /// The queue: what is under way and what ended, each on its card, and of a
+  /// long wait only its length — a whole library is hundreds of books.
+  List<Widget> _queue(BuildContext context, Downloads downloads) {
+    final t = context.t;
+    final muted = TextStyle(color: Paper.of(context).muted, fontSize: 13);
+    final waiting = downloads.jobs.where((j) => j.running && !j.cancelled && !j.active).toList();
+    final hidden = waiting.length > 3 ? waiting.skip(2).toSet() : const <DownloadJob>{};
+    final check = downloads.checking;
+    return [
+      if (downloads.waitingForConnection || check != null || downloads.unfinished > 1)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            [
+              if (downloads.waitingForConnection) t.waitingForConnection,
+              if (check != null) t.downloadCheckingCount(check.asked, check.total),
+              if (downloads.unfinished > 1) t.booksToGo(downloads.unfinished),
+            ].join('  ·  '),
+            style: muted,
+          ),
+        ),
+      for (final job in downloads.jobs)
+        if (!hidden.contains(job)) Padding(key: ValueKey(job.id), padding: const EdgeInsets.only(bottom: 8), child: _JobCard(job: job)),
+      if (hidden.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t.moreWaiting(hidden.length), style: muted)),
+    ];
   }
 
   /// The shown books by shelf, in the library's shelf order.
@@ -670,7 +715,9 @@ class _JobCard extends StatelessWidget {
   final DownloadJob job;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: job, builder: (context, _) => _card(context));
+
+  Widget _card(BuildContext context) {
     final paper = Paper.of(context);
     final downloads = context.read<Downloads>();
     final p = job.progress;

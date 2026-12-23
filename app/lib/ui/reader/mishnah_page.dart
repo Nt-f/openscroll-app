@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/catalog.dart';
+import '../../core/readalong/daf_words.dart';
+import '../../core/readalong/words.dart';
 import '../../render/mishnah_page.dart';
 import '../../render/model.dart';
 import '../../render/xml_renderer.dart';
@@ -15,6 +17,7 @@ import '../../state/settings.dart';
 import '../theme.dart';
 import 'daf_semantics.dart' show phraseSemanticsLabel;
 import 'page_views.dart' show DafHandle, DafSteps;
+import 'read_along_marks.dart';
 import 'selection_tooltip.dart';
 import '../../l10n/strings.dart';
 
@@ -22,6 +25,18 @@ class _Loaded {
   _Loaded(this.page, this.pairs);
   final MishnahPage page;
   final Map<String, PhrasePair> pairs;
+
+  /// Its words as they are read aloud, for read-along: by phrase, the
+  /// original's own words being typeset here and not boxed.
+  late final List<DafSpoken> spoken = [
+    for (final p in page.phrases)
+      for (final w in readWords([
+        '${p.lead} ${p.text}',
+        // The elucidation's, when only it has the vowels.
+        if (pairs[p.rid]?.original case final runs? when runs.isNotEmpty) runs.map((r) => r.text).join(),
+      ].firstWhere((t) => readWords(t).any((w) => w.vocalized), orElse: () => '${p.lead} ${p.text}')))
+        DafSpoken(p.id!, const [], w),
+  ];
 }
 
 /// The traditional Mishnah page, typeset as the publisher's own renderer
@@ -71,6 +86,15 @@ class _MishnahPageViewState extends State<MishnahPageView> {
   void initState() {
     super.initState();
     widget.steps?.addListener(_onSteps);
+    readAlongDafMark.addListener(_onReadAlong);
+  }
+
+  /// The phrase being read aloud, when it is on this page.
+  String? _reading;
+  void _onReadAlong() {
+    final mark = readAlongDafMark.value;
+    final phrase = mark?.file == widget.file ? mark?.word.phrase : null;
+    if (phrase != _reading && mounted) setState(() => _reading = phrase);
   }
 
   void _onSteps() {
@@ -87,6 +111,7 @@ class _MishnahPageViewState extends State<MishnahPageView> {
   @override
   void dispose() {
     widget.steps?.removeListener(_onSteps);
+    readAlongDafMark.removeListener(_onReadAlong);
     widget.steps?.pages.remove(widget.file);
     for (final r in _recognizers) {
       r.dispose();
@@ -105,6 +130,10 @@ class _MishnahPageViewState extends State<MishnahPageView> {
   }
 
   void _tapPhrase(_Loaded data, MishnahPiece phrase) {
+    if (readAlongActive.value) {
+      readAlongDafTap?.call(widget.file, phrase.id!, null);
+      return;
+    }
     if (widget.steps?.locked ?? false) return;
     widget.steps?.select(widget.file, phrase.id);
     setState(() {
@@ -161,15 +190,28 @@ class _MishnahPageViewState extends State<MishnahPageView> {
     final byId = {for (final p in page.phrases) p.id!: p};
     final selected = _selected == null ? null : byId[_selected];
     final litComments = <String>{...?selected?.comments, ?_selectedComment};
-    final litPhrases = <String>{?_selected, ...?(_selectedComment == null ? null : page.citedBy[_selectedComment])};
+    final litPhrases = <String>{?_selected, ?_reading, ...?(_selectedComment == null ? null : page.citedBy[_selectedComment])};
     final phraseTint = paper.highlight.withValues(alpha: 0.35);
     final commentTint = paper.accent2.withValues(alpha: 0.28);
 
+    final announce = widget.steps != null && !widget.steps!.pages.containsKey(widget.file);
     widget.steps?.pages[widget.file] = DafHandle(
       [for (final p in page.phrases) p.id!],
       (id) => byId[id] == null ? null : data.pairs[byId[id]!.rid],
       _rectOf,
+      null,
+      null,
+      null,
+      (id) => byId[id]?.rid,
+      null,
+      () => data.spoken,
+      (w) => _rectOf(w.phrase),
     );
+    if (announce) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.steps?.onArrived?.call(widget.file);
+      });
+    }
 
     // Recognizers are rebuilt with the spans.
     for (final r in _recognizers) {
