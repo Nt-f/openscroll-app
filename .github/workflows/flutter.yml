@@ -96,8 +96,11 @@ jobs:
           cache: true
           pub-cache-key: "flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('app/pubspec.lock') }}"
       - if: matrix.target == 'linux'
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with: { packages: ninja-build libgtk-3-dev, version: '1.0' }
+        # Not a caching action: the image's package index is weeks old, and the
+        # one used before passed over the 404s and built with nothing installed.
+        # No libpulse-dev: with it flutter_webrtc links to PulseAudio, for
+        # sharing a computer's sound, and the app would not start without it.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libgtk-3-dev
       # setup-java caches ~/.gradle (wrapper and dependencies), keyed on the
       # Gradle files.
       - if: matrix.target == 'android'
