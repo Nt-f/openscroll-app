@@ -12,6 +12,9 @@ name: Flutter app
 #   APP_RELEASE_KEY            the key latest.json is signed with, a .pem
 #   ANDROID_KEYSTORE           the APKs' keystore, in base64
 #   ANDROID_KEYSTORE_PASSWORD  its password
+#   MAC_CERTIFICATE            the Developer ID Application certificate and its
+#                              key, a .p12 in base64
+#   MAC_CERTIFICATE_PASSWORD   its password
 # Losing either key ends updates for the copies already installed: they accept
 # nothing signed by another. Both are kept outside GitHub too.
 on:
@@ -162,7 +165,7 @@ jobs:
           & $iscc /Qp "/DVersion=$env:VERSION" "/DBuild=$env:BUILD" windows\installer.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item build\windows\OpenScroll-Setup.exe build\release\
-      # Signed with the team's Developer ID in Apple's cloud and notarized, or
+      # Signed with the team's Developer ID and notarized, or
       # macOS refuses to open it; outside the sandbox, so it can update itself.
       # The key is the App Store jobs' (below), and is left out of a fork.
       - name: Package (macOS)
@@ -172,6 +175,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
         run: macos/release.sh build/release
       - uses: actions/upload-artifact@v4
         with:

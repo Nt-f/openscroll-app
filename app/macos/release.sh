@@ -1,12 +1,15 @@
 #!/bin/bash
 # The macOS app for the site, from a `flutter build macos --config-only`: built
-# by Xcode, signed with the team's Developer ID (in Apple's cloud, through an
-# App Store Connect API key, so no certificate is kept here), notarized, and
-# packed twice: a disk image to drag from, and a zip for the app's own updates.
+# by Xcode, signed with the team's Developer ID, notarized, and packed twice: a
+# disk image to drag from, and a zip for the app's own updates.
+#
+# The certificate is a secret of the workflow (MAC_CERTIFICATE): unlike the App
+# Store's, Apple's cloud does not sign with it for an API key. The API key is
+# what notarizes.
 #
 #   macos/release.sh <out dir>       run in app/, in CI
 #
-# Without the key (a fork) it is signed ad hoc and not notarized, which is
+# Without them (a fork) it is signed ad hoc and not notarized, which is
 # enough to see that it builds; a version's tag never settles for that.
 set -euo pipefail
 
@@ -16,23 +19,35 @@ WORK=build/macos/direct
 APP=$WORK/OpenScroll.app
 mkdir -p "$WORK"
 
-signed=${ASC_KEY_P8:+yes}
-if [[ -z $signed && ${GITHUB_REF_TYPE:-} == tag ]]; then echo "a release needs the App Store Connect key" >&2; exit 1; fi
+signed=
+[[ -n ${ASC_KEY_P8:-} && -n ${MAC_CERTIFICATE:-} ]] && signed=yes
+if [[ -z $signed && ${GITHUB_REF_TYPE:-} == tag ]]; then echo "a release needs MAC_CERTIFICATE and the App Store Connect key" >&2; exit 1; fi
 
 # Ad hoc here, for the entitlements to be in the archive; the export signs it
 # for good. Xcode leaves the hardened runtime off an ad hoc signature unless
-# it is asked for by flag, and notarization requires it.
+# it is asked for by flag, and notarization requires it. The entitlements go
+# by a setting only the app's target reads: one named here is every package's.
 xcodebuild archive -quiet \
   -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release \
   -destination 'generic/platform=macOS' -archivePath "$WORK/Runner.xcarchive" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= \
-  CODE_SIGN_ENTITLEMENTS=Runner/Direct.entitlements \
+  APP_ENTITLEMENTS=Runner/Direct.entitlements \
   OTHER_CODE_SIGN_FLAGS='--options=runtime' DEVELOPMENT_TEAM="${TEAM:-}"
 
 if [[ -n $signed ]]; then
   key=${RUNNER_TEMP:?}/DirectKey.p8
-  trap 'rm -f "$key"' EXIT
+  keychain=$RUNNER_TEMP/release.keychain-db
+  trap 'rm -f "$key" "$RUNNER_TEMP/certificate.p12"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
   printf '%s' "$ASC_KEY_P8" >"$key"
+  printf '%s' "$MAC_CERTIFICATE" | base64 --decode >"$RUNNER_TEMP/certificate.p12"
+  # A keychain of its own, that codesign may use without being asked.
+  pass=$(openssl rand -hex 16)
+  security create-keychain -p "$pass" "$keychain"
+  security set-keychain-settings -lut 7200 "$keychain"
+  security unlock-keychain -p "$pass" "$keychain"
+  security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
+  security list-keychains -d user -s "$keychain" login.keychain-db
   cat >"$WORK/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,13 +55,13 @@ if [[ -n $signed ]]; then
 <dict>
   <key>method</key><string>developer-id</string>
   <key>teamID</key><string>$TEAM</string>
-  <key>signingStyle</key><string>automatic</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Developer ID Application</string>
 </dict>
 </plist>
 PLIST
   xcodebuild -exportArchive -archivePath "$WORK/Runner.xcarchive" -exportPath "$WORK" \
-    -exportOptionsPlist "$WORK/ExportOptions.plist" -allowProvisioningUpdates \
-    -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    -exportOptionsPlist "$WORK/ExportOptions.plist"
 else
   ditto "$WORK/Runner.xcarchive/Products/Applications/OpenScroll.app" "$APP"
 fi
