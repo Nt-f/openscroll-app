@@ -21,12 +21,13 @@ if [[ -z $signed && ${GITHUB_REF_TYPE:-} == tag ]]; then echo "a release needs t
 
 # Ad hoc here, for the entitlements to be in the archive; the export signs it
 # for good. Xcode leaves the hardened runtime off an ad hoc signature unless
-# it is asked for by flag, and notarization requires it.
+# it is asked for by flag, and notarization requires it. The entitlements go
+# by a setting only the app's target reads: one named here is every package's.
 xcodebuild archive -quiet \
   -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release \
   -destination 'generic/platform=macOS' -archivePath "$WORK/Runner.xcarchive" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= \
-  CODE_SIGN_ENTITLEMENTS=Runner/Direct.entitlements \
+  APP_ENTITLEMENTS=Runner/Direct.entitlements \
   OTHER_CODE_SIGN_FLAGS='--options=runtime' DEVELOPMENT_TEAM="${TEAM:-}"
 
 if [[ -n $signed ]]; then
