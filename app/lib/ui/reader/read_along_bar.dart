@@ -3,9 +3,10 @@ import 'dart:async' show unawaited;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/readalong/tracker.dart' show ReadStatus;
+import '../../core/readalong/tracker.dart' show ReadStatus, TrackerParams;
 import '../../core/save_file.dart';
 import '../../core/readalong/daf_words.dart';
+import '../../core/readalong/segment_follow.dart';
 import '../../core/readalong/words.dart';
 import '../../eink/eink.dart';
 import '../../l10n/strings.dart';
@@ -22,10 +23,11 @@ import 'read_along_marks.dart';
 const _readKinds = {BlockKind.paragraph, BlockKind.prayer, BlockKind.parallel, BlockKind.hadran};
 
 class _Loc {
-  _Loc(this.section, this.index, Block this.block, this.word) : spoken = null;
+  _Loc(this.section, this.index, Block this.block, this.word, this.phrase) : spoken = null;
   _Loc.daf(this.section, DafSpoken this.spoken)
       : index = 0,
         block = null,
+        phrase = spoken.phrase,
         word = spoken.word;
   final int section, index;
 
@@ -33,6 +35,9 @@ class _Loc {
   final Block? block;
   final DafSpoken? spoken;
   final ReadWord word;
+
+  /// The phrase it is in: the printed page's own, or the text's.
+  final String? phrase;
 }
 
 /// Read-along in the reader: the words from the top of the screen on, the
@@ -43,15 +48,24 @@ class _Loc {
 class ReadAlongSession extends ChangeNotifier {
   /// [daf] is the reader's traditional pages, and [viewport] where the text
   /// is on screen.
-  ReadAlongSession(this.reader, {this.daf, this.viewport, ReadAlong? engine}) : engine = engine ?? ReadAlong() {
+  ReadAlongSession(this.reader, {this.daf, this.viewport, this.onPhrase, ReadAlong? engine}) : engine = engine ?? makeEngine() {
     this.engine.addListener(_onEngine);
     reader.addListener(_onReader);
     _text = reader.textSerial;
   }
 
+  @visibleForTesting
+  static ReadAlong Function() makeEngine = ReadAlong.new;
+
   final ReaderController reader;
   final DafSteps? daf;
   final Rect? Function()? viewport;
+
+  /// Told as the reader comes into each phrase, to select it, so that its
+  /// translation goes along with the reading: the file it is in, its id, and
+  /// whether that is a traditional page's.
+  final void Function(String file, String phrase, {required bool onDaf})? onPhrase;
+  var _phrases = SegmentFollow<(int, String)>();
   final ReadAlong engine;
   final List<_Loc> _locs = [];
 
@@ -73,6 +87,42 @@ class ReadAlongSession extends ChangeNotifier {
 
   static bool _isText(ReaderItem it) => it.kind == ItemKind.block || it.kind == ItemKind.daf;
 
+  /// The words read aloud in the row [it]; null for a traditional page not
+  /// open yet.
+  List<_Loc>? _wordsOf(ReaderItem it) {
+    if (it.kind == ItemKind.daf) {
+      final page = daf?.pages[reader.files[it.section]];
+      return page == null ? null : [for (final w in page.spoken) _Loc.daf(it.section, w)];
+    }
+    final doc = it.kind == ItemKind.block ? reader.docAt(it.section) : null;
+    if (doc == null || it.index >= doc.blocks.length || !_readKinds.contains(doc.blocks[it.index].kind)) return const [];
+    return [
+      for (final b in _readable(doc.blocks[it.index]))
+        for (final w in readWords(readAlongText(b))) _Loc(it.section, it.index, b, w, _phraseAt(b, w.start)),
+    ];
+  }
+
+  static String? _phraseAt(Block b, int offset) {
+    var at = 0;
+    for (final r in b.runs) {
+      at += r.isWidget ? 1 : r.text.length;
+      if (offset < at) return r.phraseId;
+    }
+    return null;
+  }
+
+  /// The words before row [row], as many rows of them as it takes for a
+  /// reader who begins there to be followed back as far as one is anywhere.
+  List<_Loc> _before(int row) {
+    var out = <_Loc>[];
+    for (var r = row - 1; r >= 0 && out.length < const TrackerParams.app().back; r--) {
+      final words = _wordsOf(reader.items[r]);
+      if (words == null || reader.items[r].kind == ItemKind.loading) break;
+      out = [...words, ...out];
+    }
+    return out;
+  }
+
   /// Words from row [fromRow] on (or after [_lastBlock]), up to [limit].
   List<_Loc> _collect({int? fromRow, int limit = 400}) {
     final out = <_Loc>[];
@@ -87,25 +137,12 @@ class ReadAlongSession extends ChangeNotifier {
     }
     for (; row < items.length && out.length < limit; row++) {
       final it = items[row];
-      if (it.kind == ItemKind.daf) {
-        // Not open yet: gone on with once it is, never passed over.
-        final page = daf?.pages[reader.files[it.section]];
-        if (page == null) break;
-        _lastBlock = (it.section, it.index);
-        out.addAll([for (final w in page.spoken) _Loc.daf(it.section, w)]);
-        continue;
-      }
-      if (it.kind != ItemKind.block) continue;
-      final doc = reader.docAt(it.section);
-      if (doc == null || it.index >= doc.blocks.length) continue;
-      final block = doc.blocks[it.index];
+      if (!_isText(it)) continue;
+      final words = _wordsOf(it);
+      // Not open yet: gone on with once it is, never passed over.
+      if (words == null) break;
       _lastBlock = (it.section, it.index);
-      if (!_readKinds.contains(block.kind)) continue;
-      for (final b in _readable(block)) {
-        for (final w in readWords(readAlongText(b))) {
-          out.add(_Loc(it.section, it.index, b, w));
-        }
-      }
+      out.addAll(words);
     }
     return out;
   }
@@ -136,11 +173,16 @@ class ReadAlongSession extends ChangeNotifier {
   }
 
   /// Which of the words taken to begin at: on a traditional page, the phrase
-  /// selected, or the first word on screen.
-  int _firstWord() {
-    final first = _locs.first;
+  /// selected, or the first word on screen. The first [lead] are only what
+  /// comes before.
+  int _firstWord(int lead) {
+    final first = _locs[lead];
     final pages = daf;
-    if (first.spoken == null || pages == null) return 0;
+    if (first.spoken == null || pages == null) {
+      // In the text, the phrase selected, when it is about here.
+      final i = reader.selectedPhrase == null ? -1 : _locs.indexWhere((l) => l.section == reader.selectedSection && l.phrase == reader.selectedPhrase);
+      return i >= lead && i < lead + 150 ? i : lead;
+    }
     final file = reader.files[first.section];
     if (pages.file == file && pages.phrase != null) {
       final i = _locs.indexWhere((l) => l.section == first.section && l.spoken?.phrase == pages.phrase);
@@ -148,13 +190,13 @@ class ReadAlongSession extends ChangeNotifier {
     }
     final view = viewport?.call();
     final at = pages.pages[file]?.wordRect;
-    if (view == null || at == null) return 0;
+    if (view == null || at == null) return lead;
     final i = _locs.indexWhere((l) {
       if (l.section != first.section || l.spoken == null) return false;
       final r = at(l.spoken!);
       return r != null && r.top >= view.top && r.center.dx >= view.left && r.center.dx <= view.right;
     });
-    return i < 0 ? 0 : i;
+    return i < 0 ? lead : i;
   }
 
   Future<void> start() async {
@@ -183,6 +225,7 @@ class ReadAlongSession extends ChangeNotifier {
   /// most likely starts.
   Future<void> _begin(int serial, int row, {int Function()? from}) async {
     _locs.clear();
+    _phrases = SegmentFollow();
     _lastBlock = null;
     _text = reader.textSerial;
     _locs.addAll(_collect(fromRow: row));
@@ -195,11 +238,14 @@ class ReadAlongSession extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final before = _before(row);
+    _locs.insertAll(0, before);
     readAlongTap = _onTap;
     readAlongDafTap = _onDafTap;
     notifyListeners();
-    final first = (from ?? _firstWord)();
-    await engine.start([for (final l in _locs) l.word.slots], from: first < 0 ? 0 : first, texts: [for (final l in _locs) l.word.text]);
+    final asked = from?.call() ?? -1;
+    final first = asked < 0 ? _firstWord(before.length) : asked;
+    await engine.start([for (final l in _locs) l.word.slots], from: first, texts: [for (final l in _locs) l.word.text]);
     if (_disposed || serial != _starts) return;
     if (_wanted && engine.active) {
       readAlongActive.value = true;
@@ -259,9 +305,16 @@ class ReadAlongSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _show(int i) {
+  /// [asked] when the reader put it there.
+  void _show(int i, {bool asked = false}) {
     if (i < 0 || i >= _locs.length) return;
     final l = _locs[i];
+    final was = _phrases.shown;
+    final phrase = _phrases.at(i, (w) => switch (_locs[w]) { _Loc(phrase: final p?, :final section) => (section, p), _ => null }, sure: asked);
+    if (phrase != null && phrase != was) {
+      // Its page's, or the text's: the word lit may be in the next section.
+      onPhrase?.call(reader.files[phrase.$1], phrase.$2, onDaf: l.spoken != null);
+    }
     if (l.spoken case final spoken?) {
       final file = reader.files[l.section];
       final m = readAlongDafMark.value;
@@ -358,7 +411,7 @@ class ReadAlongSession extends ChangeNotifier {
     final i = find();
     if (i >= 0) {
       engine.resync(i);
-      _show(i);
+      _show(i, asked: true);
     } else if (row >= 0) {
       unawaited(_begin(++_starts, row, from: find));
     }

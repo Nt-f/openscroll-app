@@ -6,7 +6,7 @@ import 'model_files_native.dart' if (dart.library.js_interop) 'model_files_web.d
 
 /// The model the app uses. A new model gets a new name: the folder is keyed
 /// by it, and the old one is removed.
-const readAlongModel = 'ashk-k8n-v1';
+const readAlongModel = 'ashk-r4-v1';
 const readAlongModelUrl = 'https://models.nt-wrks.xyz/models/$readAlongModel.mlpackage.zip';
 
 /// The unpacked model: its .mlpackage and the self-check clip and reference.
@@ -28,7 +28,7 @@ Future<bool> modelFilesPresent() => platform.modelFilesPresent(readAlongModel);
 /// The same model rebuilt for the Neural Engine, in stages (Mishniac
 /// train/export_ane.py; about 113 MB). Downloaded behind the first start, which
 /// listens on the CPU meanwhile.
-const aneModel = 'ashk-k8n-ane-v1';
+const aneModel = 'ashk-r4-ane-v1';
 const aneStages = 4;
 const aneModelUrl = 'https://models.nt-wrks.xyz/models/$aneModel.zip';
 

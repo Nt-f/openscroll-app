@@ -9,7 +9,9 @@
 /// of audio, and a Viterbi decode — anchored at the lit word, forward only,
 /// free end, with a filler state for anything that is not the text — says how
 /// far the reader has got. A word lights only once enough of its sounds were
-/// really heard; repeats and asides are absorbed as filler.
+/// really heard; asides are absorbed as filler. Beside it, a search for where
+/// the last letters heard fit finds a reader who went back over something or
+/// skipped, and moves the anchor there (Tracker._locate).
 library;
 
 import 'dart:math' as math;
@@ -39,10 +41,28 @@ class TrackerParams {
     this.stable = 1,
     this.offHold = 1.2,
     this.speechDb = -42.0,
+    this.weakPass = 0,
+    this.tailN = 0,
+    this.tailErr = 0.5,
+    this.tailHold = 3.0,
+    this.back = 0,
+    this.ahead = 0,
+    this.locWin = 6.0,
+    this.locMin = 16,
+    this.locMax = 48,
+    this.locErr = 0.35,
+    this.locErrLong = 0.45,
+    this.locMargin = 0.12,
+    this.locStable = 2,
+    this.backMin = 16,
+    this.backStable = 2,
   });
 
-  /// Seconds between decodes. 0.3 suits the k8n model best (84% against 74%
-  /// at 0.2); a slow device raises it.
+  /// What the app follows a reader with.
+  const TrackerParams.app({double hop = 0.3})
+      : this(hop: hop, look: 12, weakPass: 1, tailN: 12, back: 20, ahead: 30);
+
+  /// Seconds between decodes; a slow device raises it.
   final double hop;
   final int look;
   final double maxWin, pre, star, blankPenalty, inferWin, keepLeft, tokFloor, minCov, minCovMid;
@@ -51,18 +71,43 @@ class TrackerParams {
   final int stable;
   final double offHold, speechDb;
 
+  /// One word hardly heard may be passed once this many after it are heard
+  /// well (0: never).
+  final int weakPass;
+
+  /// A new word needs the last [tailN] sounds of the text up to it to have
+  /// been said, but for [tailErr] of them, once none have for [tailHold]
+  /// seconds (0: not asked). Else chance sounds in other speech creep on.
+  final int tailN;
+  final double tailErr, tailHold;
+
+  /// How many words back, and ahead, the reader may jump and be found
+  /// (Tracker._locate; both 0: never), and what it takes: between [locMin]
+  /// and [locMax] letters heard in the last [locWin] seconds that fit there
+  /// with at most [locErr] of them wrong ([locErrLong] of a long run), better
+  /// by [locMargin] than anywhere else, [locStable] decodes in a row; to go
+  /// back, [backMin] letters and [backStable] decodes.
+  final int back, ahead;
+  final double locWin, locErr, locErrLong, locMargin;
+  final int locMin, locMax, locStable, backMin, backStable;
+
   /// The settings, as Mishniac's tracker names them (stream.py Params).
   Map<String, Object> toJson() => {
         'hop': hop, 'look': look, 'max_win': maxWin, 'pre': pre, 'star': star, 'blank_penalty': blankPenalty, //
         'infer_win': inferWin, 'keep_left': keepLeft, 'tok_floor': tokFloor, 'min_cov': minCov,
         'min_cov_mid': minCovMid, 'min_tokens': minTokens, 'settle': settle, 'stable': stable,
-        'off_hold': offHold, 'speech_db': speechDb,
+        'off_hold': offHold, 'speech_db': speechDb, 'weak_pass': weakPass, 'tail_n': tailN, 'tail_err': tailErr,
+        'tail_hold': tailHold, 'loc_back': back, 'loc_ahead': ahead, 'loc_win': locWin, 'loc_min': locMin, 'loc_max': locMax,
+        'loc_err': locErr, 'loc_err_long': locErrLong, 'loc_margin': locMargin, 'loc_stable': locStable,
+        'loc_back_min': backMin, 'loc_back_stable': backStable,
       };
 
   TrackerParams withHop(double h) => TrackerParams(
         hop: h, look: look, maxWin: maxWin, pre: pre, star: star, blankPenalty: blankPenalty, inferWin: inferWin, //
         keepLeft: keepLeft, tokFloor: tokFloor, minCov: minCov, minCovMid: minCovMid, minTokens: minTokens,
-        settle: settle, stable: stable, offHold: offHold, speechDb: speechDb,
+        settle: settle, stable: stable, offHold: offHold, speechDb: speechDb, weakPass: weakPass, tailN: tailN,
+        tailErr: tailErr, tailHold: tailHold, back: back, ahead: ahead, locWin: locWin, locMin: locMin, locMax: locMax,
+        locErr: locErr, locErrLong: locErrLong, locMargin: locMargin, locStable: locStable, backMin: backMin, backStable: backStable,
       );
 }
 
@@ -111,6 +156,16 @@ class Visit {
   int start, end;
   final List<double> spans = [];
   double cov = 0;
+}
+
+/// A letter the model heard, no text put to it: how likely each token was
+/// there beside the likeliest (so that a near miss, o for u, costs less than
+/// a wrong letter), and when.
+class _Heard {
+  _Heard(this.token, int classes, this.t) : p = Float32List(classes);
+  final int token;
+  final Float32List p;
+  final double t;
 }
 
 /// Viterbi over the slot graph of [seqs], free end. [em]: [T] rows of [c].
@@ -312,6 +367,13 @@ class Tracker {
   double lastText = 0;
   bool done = false;
 
+  // where following began (nothing before it was read), when the letters last
+  // fitted the text, and the place the last search found
+  double _baseT = 0, _lastGood = 0;
+  int _base = 0;
+  int? _loc;
+  int _locN = 0;
+
   /// The last model run's duration, for the engine chip.
   Duration lastRun = Duration.zero;
 
@@ -327,6 +389,10 @@ class Tracker {
     status = ReadStatus.wait;
     lastText = anchor;
     done = false;
+    _base = c;
+    _baseT = _lastGood = anchor;
+    _loc = null;
+    _locN = 0;
     if (_samples == 0) _nextHop = p.hop;
   }
 
@@ -443,12 +509,22 @@ class Tracker {
       ntok[j] = (ntok[j] ?? 0) + v.spans.length;
       end[j] = w0 + v.end * frameSeconds;
     }
-    int? prop;
+    int? prop, weak;
+    var strong = 0;
     for (var j = c + 1; j < last; j++) {
       if (!cov.containsKey(j)) break;
       final good = cov[j]! >= p.minCov && ntok[j]! >= math.min(p.minTokens, requiredCount(seqs[j]));
-      if (cov[j]! < p.minCovMid) break;
-      if (good && onset[j]! <= now - p.settle) prop = j;
+      if (cov[j]! < p.minCovMid) {
+        if (weak != null || p.weakPass == 0) break;
+        weak = j;
+        continue;
+      }
+      if (weak != null) strong = good ? strong + 1 : 0;
+      if (good && onset[j]! <= now - p.settle && (weak == null || strong >= p.weakPass)) {
+        final fits = p.tailN == 0 || _tailHeard(j, end[j]!);
+        if (fits) _lastGood = now;
+        if (fits || now - _lastGood < p.tailHold) prop = j;
+      }
     }
     if (prop != null) {
       _candN = prop == _cand ? _candN + 1 : 1;
@@ -471,9 +547,156 @@ class Tracker {
     for (final MapEntry(key: j, value: t) in end.entries) {
       if (cov[j]! >= p.minCovMid) lastText = math.max(lastText, t);
     }
-    _setStatus(now, prop != null);
+    final moved = _locate(now);
+    _setStatus(now, prop != null || moved);
     if (c == n - 1 && cHeard && now - lastText > 0.8) done = true;
     return _event(before, now);
+  }
+
+  /// The letters heard from [t0] to [t1], the latest first.
+  List<_Heard> _heard(double t0, double t1) {
+    final a = math.max(0, (t0 / frameSeconds).round() - _emStart), b = math.min(_emLen, (t1 / frameSeconds).round() - _emStart);
+    final out = <_Heard>[];
+    var before = -1;
+    for (var t = a; t < b; t++) {
+      final o = t * _c;
+      var m = 0;
+      for (var j = 1; j < _c; j++) {
+        if (_em[o + j] > _em[o + m]) m = j;
+      }
+      if (m != model.blank) {
+        if (m != before) out.add(_Heard(m, _c, (_emStart + t) * frameSeconds));
+        final p = out.last.p;
+        for (var j = 0; j < _c; j++) {
+          final r = math.exp(_em[o + j] - _em[o + m]);
+          if (r > p[j]) p[j] = r;
+        }
+      }
+      before = m;
+    }
+    return out.reversed.toList();
+  }
+
+  static double _fit(_Heard h, Slot s) {
+    var best = 0.0;
+    for (final k in s.tokens) {
+      if (h.p[k] > best) best = h.p[k];
+    }
+    return best;
+  }
+
+  /// Whether the last sounds of the text up to word [j] were really just
+  /// said: chance letters in other speech satisfy a word's coverage, but do
+  /// not spell a dozen of the text's in order.
+  bool _tailHeard(int j, double tEnd) {
+    final x = <Slot>[];
+    var need = 0;
+    for (var i = j; i >= _base && need < p.tailN; i--) {
+      for (final s in seqs[i].reversed) {
+        if (need >= p.tailN) break;
+        x.add(s);
+        if (!s.optional) need++;
+      }
+    }
+    if (need == 0) return true;
+    final all = _heard(math.max(_baseT - p.pre, tEnd - 6), tEnd);
+    final h = math.min(all.length, 2 * need);
+    var d = Float64List(h + 1);
+    for (var q = 0; q <= h; q++) {
+      d[q] = q.toDouble();
+    }
+    for (final s in x) {
+      final skip = s.optional ? 0.0 : 1.0;
+      final e = Float64List(h + 1)..[0] = d[0] + skip;
+      for (var q = 1; q <= h; q++) {
+        e[q] = math.min(d[q - 1] + 1 - _fit(all[q - 1], s), math.min(d[q] + skip, e[q - 1] + 1));
+      }
+      d = e;
+    }
+    return d.reduce(math.min) <= p.tailErr * need;
+  }
+
+  /// Where in the text the last letters heard fit, from [TrackerParams.back]
+  /// words behind the lit one to [TrackerParams.ahead] beyond it: a reader
+  /// who went back over something, or skipped. Asked at every decode, not
+  /// only when stuck, and answered only by a place that fits well, clearly
+  /// better than any other (the text repeats itself), more than once running.
+  bool _locate(double now) {
+    if ((p.back == 0 && p.ahead == 0) || !cHeard) return false;
+    final H = _heard(math.max(_baseT, now - p.locWin), now);
+    if (H.length < p.locMin || now - H.first.t > 0.8) return false;
+    final lo = math.max(0, c - p.back), hi = math.min(n - 1, c + p.ahead);
+    // the text there, last sound first; [at] counts the sounds that must be said
+    final x = <Slot>[], word = <int>[], at = <int>[0];
+    for (var i = hi; i >= lo; i--) {
+      for (final s in seqs[i].reversed) {
+        x.add(s);
+        word.add(i);
+        at.add(at.last + (s.optional ? 0 : 1));
+      }
+    }
+    final m = x.length, most = math.min(H.length, p.locMax);
+    var d = Float64List(m + 1), from = Int32List(m + 1);
+    for (var q = 0; q <= m; q++) {
+      from[q] = q;
+    }
+    double? slack;
+    var w = c;
+    for (var i = 1; i <= most; i++) {
+      final e = Float64List(m + 1), f = Int32List(m + 1);
+      final h = H[i - 1];
+      e[0] = i.toDouble();
+      for (var q = 1; q <= m; q++) {
+        final s = x[q - 1];
+        var v = d[q - 1] + 1 - _fit(h, s);
+        var o = from[q - 1];
+        if (d[q] + 1 < v) (v, o) = (d[q] + 1, from[q]);
+        final skip = e[q - 1] + (s.optional ? 0 : 1);
+        if (skip < v) (v, o) = (skip, f[q - 1]);
+        e[q] = v;
+        f[q] = o;
+      }
+      d = e;
+      from = f;
+      if (i < p.locMin || (i - p.locMin) % 4 != 0) continue;
+      var b = 0;
+      for (var q = 1; q <= m; q++) {
+        if (d[q] < d[b]) b = q;
+      }
+      var rival = i.toDouble();
+      for (var q = 0; q <= m; q++) {
+        if ((at[from[q]] - at[from[b]]).abs() > 8 && d[q] < rival) rival = d[q];
+      }
+      final there = word[math.min(m - 1, from[b])];
+      if (there < c && i < p.backMin) continue;
+      final limit = p.locErr + (p.locErrLong - p.locErr) * math.min(1, (i - p.locMin) / 24);
+      final k = math.min(limit - d[b] / i, (rival - d[b]) / i - p.locMargin);
+      if (k >= 0 && (slack == null || k > slack)) {
+        slack = k;
+        w = there;
+      }
+    }
+    // where it already is, give or take the word being said
+    if (slack == null || (w >= c - 1 && w <= c + 1)) {
+      _loc = null;
+      _locN = 0;
+      return false;
+    }
+    final before = _loc;
+    _locN = before != null && w >= before - 1 && w <= before + 4 ? _locN + 1 : 1;
+    _loc = w;
+    if (_locN < (w < c ? p.backStable : p.locStable)) return false;
+    c = w;
+    anchor = math.max(H[math.min(H.length, requiredCount(seqs[w])) - 1].t - 0.04, 0);
+    _lastGood = lastText = now;
+    done = false;
+    _cand = null;
+    _candN = 0;
+    _loc = null;
+    _locN = 0;
+    // the text before here may be read now too
+    _base = math.min(_base, w);
+    return true;
   }
 
   void _setStatus(double now, bool heardText) {

@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
@@ -29,6 +30,7 @@ import 'package:openscroll/ui/reader/page_views.dart';
 import 'package:openscroll/ui/reader/read_along_bar.dart';
 import 'package:openscroll/ui/reader/read_along_marks.dart';
 import 'package:openscroll/ui/reader/reader_page.dart';
+import 'package:openscroll/ui/reader/selection_tooltip.dart';
 import 'package:openscroll/ui/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -139,9 +141,9 @@ void main() {
     fail('never: $what');
   }
 
-  Future<ReaderController> open(WidgetTester tester, {ViewMode mode = ViewMode.tzurasHadaf, String at = '003a'}) async {
+  Future<ReaderController> open(WidgetTester tester, {ViewMode mode = ViewMode.tzurasHadaf, String at = '003a', Size size = const Size(420, 900)}) async {
     tester.view
-      ..physicalSize = const Size(420, 900)
+      ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     late List<ChangeNotifier> state;
@@ -304,8 +306,11 @@ void main() {
     final along = ReadAlongSession(reader, daf: steps, viewport: () => const Rect.fromLTWH(0, 60, 420, 840), engine: engine);
     await tester.runAsync(along.start);
     await tester.pump();
-    expect(engine.texts.take(3), ['תְּפִלָּה', 'קְרִיאַת', 'שְׁמַע']);
-    expect(engine.slots.first, readWords('תְּפִלָּה').single.slots);
+    // The amud before is taken too, for a reader who goes back into it.
+    final from = engine.word;
+    expect(from, anyOf(0, 36));
+    expect(engine.texts.skip(from).take(3), ['תְּפִלָּה', 'קְרִיאַת', 'שְׁמַע']);
+    expect(engine.slots[from], readWords('תְּפִלָּה').single.slots);
     final first = readAlongDafMark.value!;
     expect(first.file, reader.currentFile);
     // Both words an abbreviation stands for light it.
@@ -315,8 +320,8 @@ void main() {
     expect(readAlongDafMark.value!.word.words, short);
     expect(short, isNot(first.word.words));
     // On into the next amud.
-    expect(engine.texts.length, greaterThan(36));
-    engine.hear(36);
+    expect(engine.texts.length, greaterThan(from + 36));
+    engine.hear(from + 36);
     await settle(tester);
     expect(readAlongDafMark.value!.file, _eng('003b'));
     // A tap moves it to the word tapped.
@@ -324,7 +329,7 @@ void main() {
     final rect = page.wordRect!(page.spoken[4])!;
     await tester.tapAt(rect.center);
     await tester.pump();
-    expect(engine.word, 36 + 4);
+    expect(engine.word, from + 36 + 4);
     expect(steps.phrase, isNull, reason: 'and selects nothing');
     // The view changed: it goes on in the text.
     reader.setMode(ViewMode.interlinear);
@@ -334,4 +339,45 @@ void main() {
     along.dispose();
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final mode in [ViewMode.tzurasHadaf, ViewMode.hebrew]) {
+    testWidgets('read-along: the phrase and its translation go along with the reading, catching at each new one ($mode)', (tester) async {
+      final engine = _Engine();
+      ReadAlongSession.makeEngine = () => engine;
+      addTearDown(() => ReadAlongSession.makeEngine = ReadAlong.new);
+      final reader = await open(tester, mode: mode, size: const Size(1000, 900));
+      final onDaf = mode == ViewMode.tzurasHadaf;
+      final steps = onDaf ? stepsOf(tester) : null;
+      String? shown() => (onDaf ? steps!.phrase : reader.selectedPhrase)?.split('-ph-').last;
+      String? tooltip() => tester.widgetList<TooltipFace>(find.byType(TooltipFace)).map((t) => t.runs.map((r) => r.text).join()).firstOrNull;
+      await tester.tap(find.byIcon(Icons.mic_none));
+      await settle(tester);
+      expect(readAlongActive.value, isTrue);
+      final from = engine.word;
+      expect(shown(), '0', reason: 'the phrase begun at');
+      expect(tooltip(), contains('phrase 0 of'));
+      engine.hear(from + 2);
+      await settle(tester, 2);
+      expect(shown(), '0');
+      // Three words to a phrase: the next one's first is not enough.
+      engine.hear(from + 3);
+      await settle(tester, 2);
+      expect(shown(), '0', reason: 'it catches');
+      engine.hear(from + 4);
+      await settle(tester, 6);
+      expect(shown(), '1');
+      expect(tooltip(), contains('phrase 1 of'));
+      // Skipped ahead, and gone back.
+      engine.hear(from + 21);
+      await settle(tester, 8);
+      expect(shown(), '7');
+      expect(tooltip(), contains('phrase 7 of'));
+      engine.hear(from + 6);
+      await settle(tester, 8);
+      expect(shown(), '2');
+      expect(tooltip(), contains('phrase 2 of'));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
+  }
 }

@@ -356,7 +356,7 @@ class ReadAlong extends ChangeNotifier {
     final gen = ++_generation;
     if (!await prepare() || gen != _generation) return;
     await _stopListening();
-    final params = TrackerParams(hop: hop);
+    final params = TrackerParams.app(hop: hop);
     final tr = Tracker(_model!, words, p: params);
     tr.reset(from);
     _rec = _Recording(params, from, [...?texts]);

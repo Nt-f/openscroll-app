@@ -120,13 +120,31 @@ class _ReaderState extends State<_Reader> {
   }
 
   ReadAlongSession _newReadAlong() {
-    final s = _readAlong = ReadAlongSession(_reader, daf: _daf, viewport: () => _viewportKey.currentContext == null ? null : rectOf(_viewportKey.currentContext!));
+    final s = _readAlong = ReadAlongSession(_reader, daf: _daf, viewport: () => _viewportKey.currentContext == null ? null : rectOf(_viewportKey.currentContext!), onPhrase: _onReadAlongPhrase);
     // the bar's mic button follows the session: rebuild when it turns on or off
     var wasOn = false;
     s.addListener(() {
       if (s.on != wasOn && mounted) setState(() => wasOn = s.on);
     });
     return s;
+  }
+
+  /// The reading has come into a phrase: it is selected, as if stepped to,
+  /// so its translation goes along with it.
+  void _onReadAlongPhrase(String file, String phrase, {required bool onDaf}) {
+    if (!mounted) return;
+    final reader = _reader;
+    if (onDaf) {
+      if (_daf.pages[file] case final page?) _selectOnDaf(file, page, phrase, reveal: !reader.userScrolling);
+      return;
+    }
+    if (_daf.phrase != null) _daf.select(null, null);
+    if (_dafPair != null) setState(() => _dafPair = null);
+    final section = reader.files.indexOf(file);
+    // Selecting what is selected already would let it go.
+    if (reader.selectedPhrase == phrase && reader.selectedSection == section) return;
+    reader.selectPhrase(section, phrase);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealPhrase(null));
   }
 
   final _focus = FocusNode();
@@ -297,7 +315,7 @@ class _ReaderState extends State<_Reader> {
   }
 
   /// Selects a phrase of a traditional page and brings it into view.
-  void _selectOnDaf(String file, DafHandle handle, String id) {
+  void _selectOnDaf(String file, DafHandle handle, String id, {bool reveal = true}) {
     final reader = _reader;
     // One selection at a time, and this is it.
     if (reader.selectedPhrase != null) reader.selectPhrase(reader.selectedSection, null);
@@ -309,7 +327,7 @@ class _ReaderState extends State<_Reader> {
     // Keep the phrase on screen, as stepping through text does. (Its tooltip
     // is drawn by the page itself.) Zoomed, the viewer pans to it instead,
     // or follows it onto the next amud.
-    _revealOnDaf(file, handle, id);
+    if (reveal) _revealOnDaf(file, handle, id);
   }
 
   void _revealOnDaf(String file, DafHandle handle, String id) {
